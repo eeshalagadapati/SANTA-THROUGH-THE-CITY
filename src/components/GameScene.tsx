@@ -10,7 +10,7 @@ export function GameScene() {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ fov: 55, near: 0.2, far: 420, position: [5.8, 15.6, 10.2] }}
+        camera={{ fov: 55, near: 0.2, far: 1000, position: [5.8, 15.6, 10.2] }}
       >
         <Environment />
         <Houses />

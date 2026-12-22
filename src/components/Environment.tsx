@@ -3,6 +3,7 @@ import { Stars } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
 import { LEVEL_CONFIG } from '../config/levelConfig';
+import { flightRef } from '../state/flightRef';
 
 function FinishMarker() {
   const ringRef = useRef<THREE.Mesh>(null);
@@ -118,8 +119,20 @@ function FinishMarker() {
 }
 
 export function Environment() {
-  const groundLength = Math.abs(LEVEL_CONFIG.finishZ) + 260;
+  const groundLength = Math.abs(LEVEL_CONFIG.finishZ) + 280;
   const groundCenterZ = LEVEL_CONFIG.finishZ * 0.5 - 30;
+  const moonLightRef = useRef<THREE.DirectionalLight>(null);
+
+  // Keep directional moonlight shadow frustum centered near the sleigh so shadows
+  // stay crisp along the entire extended route
+  useFrame(() => {
+    const light = moonLightRef.current;
+    if (!light) return;
+    const z = flightRef.position.z;
+    light.position.set(48, 72, z - 18);
+    light.target.position.set(0, 0, z - 18);
+    light.target.updateMatrixWorld();
+  });
 
   return (
     <group name="environment">
@@ -142,6 +155,7 @@ export function Environment() {
       <ambientLight intensity={0.28} color="#8ba8dc" />
       <hemisphereLight args={['#4c6ca6', '#1c2942', 0.85]} />
       <directionalLight
+        ref={moonLightRef}
         position={[48, 72, -18]}
         intensity={1.55}
         color="#dce8ff"
@@ -149,11 +163,11 @@ export function Environment() {
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
         shadow-camera-near={10}
-        shadow-camera-far={420}
+        shadow-camera-far={240}
         shadow-camera-left={-70}
         shadow-camera-right={70}
-        shadow-camera-top={260}
-        shadow-camera-bottom={-260}
+        shadow-camera-top={85}
+        shadow-camera-bottom={-85}
         shadow-bias={-0.0005}
       />
       {/* Gentle cool rim light from behind-left to pop the sleigh silhouette */}

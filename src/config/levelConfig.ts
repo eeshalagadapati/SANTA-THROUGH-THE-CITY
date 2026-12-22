@@ -1,11 +1,14 @@
 export interface HousePlacement {
   id: string;
+  houseNumber: number;
   x: number;
   z: number;
   width: number;
   depth: number;
   wallHeight: number;
   roofHeight: number;
+  deckY: number;
+  landingZ: number;
   chimneyOffsetX: number;
   chimneyOffsetZ: number;
   chimneyHeight: number;
@@ -41,6 +44,27 @@ export interface SleighClearance {
   lookAheadZ: number;
 }
 
+export interface LandingConfig {
+  /** Distance before the deck rear edge (+Z) where "Press SPACE to land" activates. */
+  zoneStartAheadZ: number;
+  /** How far past the deck rear edge the landing prompt stays forgiving. */
+  zoneEndOffsetZ: number;
+  /** Max horizontal offset from house center to activate the landing prompt. */
+  zoneHalfWidth: number;
+  /** Sleigh group Y offset above deckY so curved runners rest flush on the roof deck. */
+  runnerRestOffsetY: number;
+  /** Sleigh group Z offset behind house center so sleigh + reindeer both sit centered on deck. */
+  deckRestOffsetZ: number;
+  /** Min/max duration (seconds) for auto-assisted landing glide. */
+  minLandingDuration: number;
+  maxLandingDuration: number;
+  /** Takeoff duration (seconds) and forward travel distance. */
+  takeoffDuration: number;
+  takeoffDistanceZ: number;
+  /** Z offset relative to house center where flying past counts as missed. */
+  missPassOffsetZ: number;
+}
+
 export interface CameraConfig {
   offsetX: number;
   offsetY: number;
@@ -61,44 +85,52 @@ export interface LevelConfig {
   bounds: FlightBounds;
   movement: MovementConfig;
   clearance: SleighClearance;
+  landing: LandingConfig;
   camera: CameraConfig;
   houses: HousePlacement[];
 }
 
-const WALL_PALETTE = ['#d9c7ad', '#b8c4d4', '#c9a997', '#d8d2c5', '#b9cbb8', '#ccb9c9'];
-const ROOF_PALETTE = ['#4f3b39', '#394659', '#5a3d36', '#464d56', '#3d4f49'];
+const WALL_PALETTE = ['#d9c7ad', '#c8d2de', '#d2b4a1', '#dcd5c6', '#c1d1be'];
+const ROOF_PALETTE = ['#463b3c', '#3b4658', '#4f3d39', '#434b55', '#3c4c47'];
 const DOOR_PALETTE = ['#7a3b2e', '#344c63', '#5f432b', '#70292f'];
 
 /**
- * Generates a straight row of houses from high-level layout parameters.
- * Keeping positions as plain data makes future zig-zag or map layouts easy to plug in.
+ * Generates a straight row of uniform delivery houses with flat landing decks.
+ * House positions remain plain data so zig-zag or map layouts can be swapped in later.
  */
 function buildStraightHouseRow(
   count: number,
   spacing: number,
-  firstHouseZ: number
+  firstHouseZ: number,
+  deckRestOffsetZ: number
 ): HousePlacement[] {
   const houses: HousePlacement[] = [];
 
+  // Shared house shape large enough for both sleigh and reindeer to rest squarely on the deck
+  const width = 10.4;
+  const depth = 13.0;
+  const wallHeight = 4.8;
+  const roofHeight = 0.5;
+  const deckY = wallHeight + roofHeight;
+
   for (let i = 0; i < count; i++) {
-    const seed = i + 1;
-    const width = 7.4 + ((seed * 17) % 10) * 0.16;
-    const depth = 6.6 + ((seed * 13) % 8) * 0.18;
-    const wallHeight = 3.6 + ((seed * 7) % 5) * 0.24;
-    const roofHeight = 2.4 + ((seed * 11) % 4) * 0.22;
-    const chimneySide = i % 2 === 0 ? 1 : -1;
+    const z = firstHouseZ - i * spacing;
 
     houses.push({
-      id: `house-${i}`,
+      id: `house-${i + 1}`,
+      houseNumber: i + 1,
       x: 0,
-      z: firstHouseZ - i * spacing,
+      z,
       width,
       depth,
       wallHeight,
       roofHeight,
-      chimneyOffsetX: chimneySide * (width * 0.24),
-      chimneyOffsetZ: (i % 3 === 0 ? 1 : -1) * (depth * 0.16),
-      chimneyHeight: 1.5,
+      deckY,
+      landingZ: z + deckRestOffsetZ,
+      // Chimney sits cleanly to the side and rear so the landing deck stays clear
+      chimneyOffsetX: width * 0.36,
+      chimneyOffsetZ: depth * 0.28,
+      chimneyHeight: 1.55,
       wallColor: WALL_PALETTE[i % WALL_PALETTE.length],
       roofColor: ROOF_PALETTE[i % ROOF_PALETTE.length],
       doorColor: DOOR_PALETTE[i % DOOR_PALETTE.length],
@@ -109,13 +141,21 @@ function buildStraightHouseRow(
   return houses;
 }
 
-const HOUSE_COUNT = 14;
-const HOUSE_SPACING = 15;
-const FIRST_HOUSE_Z = -26;
-const FINISH_BUFFER = 28;
+const HOUSE_COUNT = 5;
+const FORWARD_SPEED = 12.8;
+// 5 seconds of normal flight between houses (12.8 * 5 = 64 units)
+const HOUSE_SPACING = FORWARD_SPEED * 5;
+const FIRST_HOUSE_Z = -84;
+const FINISH_BUFFER = 72;
 const START_Z = 0;
+const DECK_REST_OFFSET_Z = 2.2;
 
-const houses = buildStraightHouseRow(HOUSE_COUNT, HOUSE_SPACING, FIRST_HOUSE_Z);
+const houses = buildStraightHouseRow(
+  HOUSE_COUNT,
+  HOUSE_SPACING,
+  FIRST_HOUSE_Z,
+  DECK_REST_OFFSET_Z
+);
 const lastHouseZ = FIRST_HOUSE_Z - (HOUSE_COUNT - 1) * HOUSE_SPACING;
 const finishZ = lastHouseZ - FINISH_BUFFER;
 
@@ -134,7 +174,7 @@ export const LEVEL_CONFIG: LevelConfig = {
     maxY: 20,
   },
   movement: {
-    forwardSpeed: 12.8,
+    forwardSpeed: FORWARD_SPEED,
     maxLateralSpeed: 12,
     maxVerticalSpeed: 9,
     acceleration: 6.5,
@@ -147,8 +187,21 @@ export const LEVEL_CONFIG: LevelConfig = {
   clearance: {
     halfWidth: 2.1,
     halfDepth: 6.4,
-    roofMargin: 1.65,
-    lookAheadZ: 6.0,
+    roofMargin: 1.85,
+    lookAheadZ: 7.0,
+  },
+  landing: {
+    zoneStartAheadZ: 36,
+    zoneEndOffsetZ: 4.0,
+    zoneHalfWidth: 12.5,
+    runnerRestOffsetY: 0.88,
+    deckRestOffsetZ: DECK_REST_OFFSET_Z,
+    minLandingDuration: 1.8,
+    maxLandingDuration: 3.4,
+    // With quadratic ease-in s(u)=u^2, exit speed is 2 * distance / duration ~= 12.8 u/s
+    takeoffDuration: 2.65,
+    takeoffDistanceZ: 17.0,
+    missPassOffsetZ: 8.0,
   },
   camera: {
     offsetX: 0,
@@ -164,6 +217,8 @@ export const LEVEL_CONFIG: LevelConfig = {
 /**
  * Computes the minimum safe sleigh Y coordinate above any house footprint
  * currently overlapped (or shortly ahead of) the sleigh.
+ * Only used while in free flight so the sleigh can never descend onto a roof
+ * except through the landing sequence.
  */
 export function getMinHouseClearanceY(x: number, z: number): number {
   const { halfWidth, halfDepth, roofMargin, lookAheadZ } = LEVEL_CONFIG.clearance;
@@ -175,20 +230,16 @@ export function getMinHouseClearanceY(x: number, z: number): number {
     const dx = Math.abs(x - h.x);
     if (dx > houseHalfW) continue;
 
-    // House extends along Z from front (h.z + halfD) to back (h.z - halfD).
     const houseFrontZ = h.z + h.depth * 0.5 + halfDepth;
     const houseBackZ = h.z - h.depth * 0.5 - halfDepth;
 
-    // Skip if already past the house.
     if (z < houseBackZ) continue;
 
-    const topY = h.wallHeight + h.roofHeight + h.chimneyHeight + roofMargin;
+    const topY = h.deckY + h.chimneyHeight + roofMargin;
 
     if (z <= houseFrontZ) {
-      // Directly over the house footprint.
       if (topY > minSafeY) minSafeY = topY;
     } else if (z <= houseFrontZ + lookAheadZ) {
-      // Smooth approach ramp so descending directly toward a house skims over it cleanly.
       const t = 1 - (z - houseFrontZ) / lookAheadZ;
       const smoothT = t * t * (3 - 2 * t);
       const rampY =
@@ -198,4 +249,25 @@ export function getMinHouseClearanceY(x: number, z: number): number {
   }
 
   return minSafeY;
+}
+
+/**
+ * Returns true if the sleigh position lies inside the generous approach/landing
+ * zone before the given target house's flat roof deck.
+ */
+export function isInLandingZone(
+  x: number,
+  z: number,
+  house: HousePlacement
+): boolean {
+  const { zoneStartAheadZ, zoneEndOffsetZ, zoneHalfWidth } = LEVEL_CONFIG.landing;
+  const deckRearZ = house.z + house.depth * 0.5;
+  const zoneStartZ = deckRearZ + zoneStartAheadZ;
+  const zoneEndZ = deckRearZ + zoneEndOffsetZ;
+
+  return (
+    Math.abs(x - house.x) <= zoneHalfWidth &&
+    z <= zoneStartZ &&
+    z >= zoneEndZ
+  );
 }

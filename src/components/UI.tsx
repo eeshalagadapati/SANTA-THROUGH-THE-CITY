@@ -6,6 +6,12 @@ function ProgressHUD() {
   const barRef = useRef<HTMLDivElement>(null);
   const percentRef = useRef<HTMLSpanElement>(null);
 
+  const flightState = useGameStore((s) => s.flightState);
+  const approachHouseNumber = useGameStore((s) => s.approachHouseNumber);
+  const landedHouseNumber = useGameStore((s) => s.landedHouseNumber);
+  const missedNotice = useGameStore((s) => s.missedNotice);
+  const clearMissedNotice = useGameStore((s) => s.clearMissedNotice);
+
   // Drive progress bar directly via DOM refs in rAF — zero React state updates per frame
   useEffect(() => {
     let rafId = 0;
@@ -25,6 +31,15 @@ function ProgressHUD() {
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
+  // Auto-dismiss brief "Missed House #N" notification
+  useEffect(() => {
+    if (!missedNotice) return;
+    const timer = window.setTimeout(() => {
+      clearMissedNotice(missedNotice.id);
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [missedNotice, clearMissedNotice]);
+
   return (
     <>
       <div className="hud-top" aria-label="Flight progress">
@@ -39,8 +54,35 @@ function ProgressHUD() {
         </div>
       </div>
 
+      {/* Approach / Landed / Missed delivery stop prompts */}
+      <div className="hud-prompts" aria-live="polite">
+        {flightState === 'flying' && approachHouseNumber !== null && (
+          <div className="prompt-pill prompt-land">
+            <span className="prompt-eyebrow">House #{approachHouseNumber}</span>
+            <span>
+              Press <span className="keycap keycap-inline">SPACE</span> to land
+            </span>
+          </div>
+        )}
+
+        {flightState === 'landed' && landedHouseNumber !== null && (
+          <div className="prompt-card">
+            <div className="prompt-title">Landed at House #{landedHouseNumber}</div>
+            <div className="prompt-sub">
+              Press <span className="keycap keycap-inline">SPACE</span> to take off
+            </div>
+          </div>
+        )}
+
+        {missedNotice && (
+          <div className="prompt-pill prompt-missed">
+            Missed House #{missedNotice.houseNumber}
+          </div>
+        )}
+      </div>
+
       <div className="hud-hint">
-        A / D or ← / → Steer &nbsp;·&nbsp; W / S or ↑ / ↓ Climb / Descend
+        A / D or ← / → Steer &nbsp;·&nbsp; W / S or ↑ / ↓ Climb / Descend &nbsp;·&nbsp; SPACE Land / Take Off
       </div>
     </>
   );
@@ -77,10 +119,10 @@ export function UI() {
   return (
     <div className="ui-overlay">
       <div className="ui-card">
-        <span className="ui-badge">Phase 1 · Basic Flight</span>
+        <span className="ui-badge">Phase 2 · Houses &amp; Delivery Stops</span>
         <h1 className="ui-title">Santa Through The City</h1>
         <p className="ui-subtitle">
-          Guide the sleigh smoothly above the snowy rooftops to the glowing finish arch.
+          Fly to each glowing house, land gently on the flat roof deck, and reach the finish arch.
         </p>
 
         <div className="controls-grid">
@@ -104,6 +146,13 @@ export function UI() {
               <span className="keycap">↓</span>
             </div>
             <div className="control-label">Climb &amp; Descend</div>
+          </div>
+
+          <div className="control-item control-item-wide">
+            <div className="control-keys">
+              <span className="keycap">SPACE</span>
+            </div>
+            <div className="control-label">Land &amp; Take Off</div>
           </div>
         </div>
 
