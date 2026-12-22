@@ -135,9 +135,10 @@ function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidt
 interface HouseProps {
   house: HousePlacement;
   isTarget: boolean;
+  isDelivered: boolean;
 }
 
-function House({ house, isTarget }: HouseProps) {
+function House({ house, isTarget, isDelivered }: HouseProps) {
   const {
     houseNumber,
     x,
@@ -209,9 +210,9 @@ function House({ house, isTarget }: HouseProps) {
           >
             <boxGeometry args={[0.28, 0.48, 0.28]} />
             <meshStandardMaterial
-              color={isTarget ? '#ffd46e' : '#b7c7de'}
-              emissive={isTarget ? '#ffb238' : '#000000'}
-              emissiveIntensity={isTarget ? 0.9 : 0}
+              color={isDelivered ? '#5cd68d' : isTarget ? '#ffd46e' : '#b7c7de'}
+              emissive={isDelivered ? '#2aa85e' : isTarget ? '#ffb238' : '#000000'}
+              emissiveIntensity={isDelivered ? 0.7 : isTarget ? 0.9 : 0}
               roughness={0.5}
             />
           </mesh>
@@ -311,6 +312,7 @@ function House({ house, isTarget }: HouseProps) {
 export function Houses() {
   const phase = useGameStore((s) => s.phase);
   const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
+  const deliveredHouseNumbers = useGameStore((s) => s.deliveredHouseNumbers);
 
   return (
     <group name="houses-row">
@@ -319,6 +321,7 @@ export function Houses() {
           key={house.id}
           house={house}
           isTarget={phase === 'playing' && index === targetHouseIndex}
+          isDelivered={deliveredHouseNumbers.includes(house.houseNumber)}
         />
       ))}
     </group>

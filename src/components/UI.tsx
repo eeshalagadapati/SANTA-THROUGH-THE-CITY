@@ -1,16 +1,21 @@
 import { useEffect, useRef } from 'react';
+import { LEVEL_CONFIG } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
 import { useGameStore } from '../store/gameStore';
+import { GiftInventory } from './GiftInventory';
 
 function ProgressHUD() {
   const barRef = useRef<HTMLDivElement>(null);
   const percentRef = useRef<HTMLSpanElement>(null);
 
   const flightState = useGameStore((s) => s.flightState);
+  const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
   const approachHouseNumber = useGameStore((s) => s.approachHouseNumber);
-  const landedHouseNumber = useGameStore((s) => s.landedHouseNumber);
+  const giftsLeft = useGameStore((s) => s.gifts.length);
   const missedNotice = useGameStore((s) => s.missedNotice);
   const clearMissedNotice = useGameStore((s) => s.clearMissedNotice);
+
+  const nextHouse = LEVEL_CONFIG.houses[targetHouseIndex];
 
   // Drive progress bar directly via DOM refs in rAF — zero React state updates per frame
   useEffect(() => {
@@ -45,6 +50,7 @@ function ProgressHUD() {
       <div className="hud-top" aria-label="Flight progress">
         <div className="progress-header">
           <span>Route Progress</span>
+          <span className="hud-gifts-left">Gifts left: {giftsLeft}</span>
           <span ref={percentRef} className="progress-percent">
             0%
           </span>
@@ -52,9 +58,14 @@ function ProgressHUD() {
         <div className="progress-track">
           <div ref={barRef} className="progress-fill" />
         </div>
+        {flightState !== 'landed' && nextHouse && (
+          <div className="hud-next-house">
+            Next: House #{nextHouse.houseNumber} – {nextHouse.residentName}
+          </div>
+        )}
       </div>
 
-      {/* Approach / Landed / Missed delivery stop prompts */}
+      {/* Approach / Missed prompts & Landed Gift Inventory */}
       <div className="hud-prompts" aria-live="polite">
         {flightState === 'flying' && approachHouseNumber !== null && (
           <div className="prompt-pill prompt-land">
@@ -65,15 +76,6 @@ function ProgressHUD() {
           </div>
         )}
 
-        {flightState === 'landed' && landedHouseNumber !== null && (
-          <div className="prompt-card">
-            <div className="prompt-title">Landed at House #{landedHouseNumber}</div>
-            <div className="prompt-sub">
-              Press <span className="keycap keycap-inline">SPACE</span> to take off
-            </div>
-          </div>
-        )}
-
         {missedNotice && (
           <div className="prompt-pill prompt-missed">
             Missed House #{missedNotice.houseNumber}
@@ -81,8 +83,10 @@ function ProgressHUD() {
         )}
       </div>
 
+      {flightState === 'landed' && <GiftInventory />}
+
       <div className="hud-hint">
-        A / D or ← / → Steer &nbsp;·&nbsp; W / S or ↑ / ↓ Climb / Descend &nbsp;·&nbsp; SPACE Land / Take Off
+        A / D or ← / → Steer &nbsp;·&nbsp; W / S or ↑ / ↓ Climb / Descend &nbsp;·&nbsp; SPACE Land / Take Off &nbsp;·&nbsp; 1–5 Pick Gift
       </div>
     </>
   );
@@ -90,6 +94,7 @@ function ProgressHUD() {
 
 export function UI() {
   const phase = useGameStore((s) => s.phase);
+  const deliveredCount = useGameStore((s) => s.deliveredHouseNumbers.length);
   const startGame = useGameStore((s) => s.startGame);
   const replayGame = useGameStore((s) => s.replayGame);
 
@@ -103,6 +108,9 @@ export function UI() {
         <div className="ui-card">
           <span className="ui-badge">Flight Finished</span>
           <h1 className="ui-title">Level Complete!</h1>
+          <div className="complete-stat">
+            Delivered {deliveredCount} / {LEVEL_CONFIG.houseCount}
+          </div>
           <p className="ui-subtitle">
             Santa cleared the neighborhood rooftops and reached the winter finish arch.
           </p>
@@ -119,10 +127,10 @@ export function UI() {
   return (
     <div className="ui-overlay">
       <div className="ui-card">
-        <span className="ui-badge">Phase 2 · Houses &amp; Delivery Stops</span>
+        <span className="ui-badge">Phase 3 · Gift Inventory</span>
         <h1 className="ui-title">Santa Through The City</h1>
         <p className="ui-subtitle">
-          Fly to each glowing house, land gently on the flat roof deck, and reach the finish arch.
+          Land on each glowing rooftop, pick the matching gift for the house, and reach the finish arch.
         </p>
 
         <div className="controls-grid">
@@ -148,11 +156,20 @@ export function UI() {
             <div className="control-label">Climb &amp; Descend</div>
           </div>
 
-          <div className="control-item control-item-wide">
+          <div className="control-item">
             <div className="control-keys">
               <span className="keycap">SPACE</span>
             </div>
             <div className="control-label">Land &amp; Take Off</div>
+          </div>
+
+          <div className="control-item">
+            <div className="control-keys">
+              <span className="keycap">1–5</span>
+              <span className="key-sep">or</span>
+              <span className="keycap">Click</span>
+            </div>
+            <div className="control-label">Choose Gift</div>
           </div>
         </div>
 

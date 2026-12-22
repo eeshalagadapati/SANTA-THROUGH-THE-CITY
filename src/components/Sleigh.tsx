@@ -410,7 +410,9 @@ export function Sleigh() {
             startLandingSequence(targetHouse);
           }
         } else if (flightStateRef.current === 'landed') {
-          startTakeoffSequence();
+          if (store.canTakeOff) {
+            startTakeoffSequence();
+          }
         }
         return;
       }
