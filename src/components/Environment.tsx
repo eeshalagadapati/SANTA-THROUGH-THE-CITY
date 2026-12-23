@@ -1,15 +1,41 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Stars } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { LEVEL_CONFIG } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
 
+const STRIPE_COUNT = 8;
+const PILLAR_X = 16.2;
+const PILLAR_HEIGHT = 21.0;
+
 function FinishMarker() {
   const ringRef = useRef<THREE.Mesh>(null);
+  const stripesRef = useRef<THREE.InstancedMesh>(null);
   const finishZ = LEVEL_CONFIG.finishZ;
-  const pillarX = 16.2;
-  const pillarHeight = 21.0;
+  const stripeHeight = PILLAR_HEIGHT / STRIPE_COUNT;
+
+  // Instance all 16 candy-cane pillar stripes into a single draw call
+  useEffect(() => {
+    const mesh = stripesRef.current;
+    if (!mesh) return;
+    const dummy = new THREE.Object3D();
+    const red = new THREE.Color('#d93438');
+    const white = new THREE.Color('#f4f7ff');
+    let i = 0;
+
+    for (const px of [-PILLAR_X, PILLAR_X]) {
+      for (let idx = 0; idx < STRIPE_COUNT; idx++) {
+        dummy.position.set(px, 0.9 + stripeHeight * (idx + 0.5), 0);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        mesh.setColorAt(i, idx % 2 === 0 ? red : white);
+        i++;
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [stripeHeight]);
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
@@ -18,14 +44,11 @@ function FinishMarker() {
     }
   });
 
-  const stripeCount = 8;
-  const stripeHeight = pillarHeight / stripeCount;
-
   return (
     <group position={[0, 0, finishZ]} name="finish-marker">
       {/* Ground finish line strip */}
       <mesh position={[0, 0.08, 0]} receiveShadow>
-        <boxGeometry args={[pillarX * 2 + 1.2, 0.14, 2.2]} />
+        <boxGeometry args={[PILLAR_X * 2 + 1.2, 0.14, 2.2]} />
         <meshStandardMaterial
           color="#ffd873"
           emissive="#ffae34"
@@ -34,8 +57,18 @@ function FinishMarker() {
         />
       </mesh>
 
-      {/* Left & Right Candy-Cane Pillars */}
-      {[-pillarX, pillarX].map((px) => (
+      {/* Instanced candy-cane pillar stripes (left & right poles, 1 draw call) */}
+      <instancedMesh
+        ref={stripesRef}
+        args={[undefined, undefined, STRIPE_COUNT * 2]}
+        castShadow
+      >
+        <cylinderGeometry args={[0.58, 0.58, stripeHeight, 12]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.45} />
+      </instancedMesh>
+
+      {/* Left & Right bases and glowing lantern finials */}
+      {[-PILLAR_X, PILLAR_X].map((px) => (
         <group key={px} position={[px, 0, 0]}>
           {/* Stone/Snow base */}
           <mesh position={[0, 0.45, 0]} receiveShadow>
@@ -43,23 +76,8 @@ function FinishMarker() {
             <meshStandardMaterial color="#dce8ff" roughness={0.9} />
           </mesh>
 
-          {/* Striped pole */}
-          {Array.from({ length: stripeCount }).map((_, idx) => (
-            <mesh
-              key={idx}
-              position={[0, 0.9 + stripeHeight * (idx + 0.5), 0]}
-              castShadow
-            >
-              <cylinderGeometry args={[0.58, 0.58, stripeHeight, 12]} />
-              <meshStandardMaterial
-                color={idx % 2 === 0 ? '#d93438' : '#f4f7ff'}
-                roughness={0.45}
-              />
-            </mesh>
-          ))}
-
           {/* Glowing lantern finial atop each pillar */}
-          <mesh position={[0, pillarHeight + 1.45, 0]}>
+          <mesh position={[0, PILLAR_HEIGHT + 1.45, 0]}>
             <sphereGeometry args={[0.92, 16, 16]} />
             <meshStandardMaterial
               color="#fff1b8"
@@ -72,8 +90,8 @@ function FinishMarker() {
       ))}
 
       {/* Upper archway beam */}
-      <mesh position={[0, pillarHeight + 1.2, 0]}>
-        <boxGeometry args={[pillarX * 2 + 0.5, 1.0, 0.9]} />
+      <mesh position={[0, PILLAR_HEIGHT + 1.2, 0]}>
+        <boxGeometry args={[PILLAR_X * 2 + 0.5, 1.0, 0.9]} />
         <meshStandardMaterial
           color="#d93438"
           emissive="#5c0d10"
@@ -83,8 +101,8 @@ function FinishMarker() {
       </mesh>
 
       {/* Gold trim along arch */}
-      <mesh position={[0, pillarHeight + 0.62, 0]}>
-        <boxGeometry args={[pillarX * 2 + 0.6, 0.24, 1.0]} />
+      <mesh position={[0, PILLAR_HEIGHT + 0.62, 0]}>
+        <boxGeometry args={[PILLAR_X * 2 + 0.6, 0.24, 1.0]} />
         <meshStandardMaterial
           color="#ffd86e"
           emissive="#ffae34"

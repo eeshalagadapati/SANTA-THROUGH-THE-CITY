@@ -6,11 +6,15 @@ export interface FlightTelemetry {
   rotation: { x: number; y: number; z: number };
   progress: number;
   elapsed: number;
+  /** 0 = third-person, 1 = first-person (updated smoothly in useFrame with no React re-renders). */
+  viewBlend: number;
+  /** False while Santa is climbing into/out of the chimney or walking inside the house. */
+  isSantaOnSleigh: boolean;
 }
 
 /**
  * Mutable shared flight state updated in useFrame without triggering React re-renders.
- * Read by Camera and the HUD progress bar ref loop.
+ * Read by Camera, Santa (head visibility), and the HUD progress bar ref loop.
  */
 export const flightRef: FlightTelemetry = {
   position: { ...LEVEL_CONFIG.startPosition },
@@ -18,6 +22,8 @@ export const flightRef: FlightTelemetry = {
   rotation: { x: 0, y: 0, z: 0 },
   progress: 0,
   elapsed: 0,
+  viewBlend: 0,
+  isSantaOnSleigh: true,
 };
 
 export function resetFlightState(): void {
@@ -35,4 +41,5 @@ export function resetFlightState(): void {
 
   flightRef.progress = 0;
   flightRef.elapsed = 0;
+  flightRef.isSantaOnSleigh = true;
 }

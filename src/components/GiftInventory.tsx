@@ -8,7 +8,6 @@ export function GiftInventory() {
   const wrongGiftId = useGameStore((s) => s.wrongGiftId);
   const wrongAttemptCount = useGameStore((s) => s.wrongAttemptCount);
   const deliveryFeedback = useGameStore((s) => s.deliveryFeedback);
-  const canTakeOff = useGameStore((s) => s.canTakeOff);
   const selectGift = useGameStore((s) => s.selectGift);
 
   // Allow selecting gifts by pressing number keys (1..9 matching card order)
@@ -16,8 +15,14 @@ export function GiftInventory() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const store = useGameStore.getState();
-      if (store.phase !== 'playing' || store.flightState !== 'landed') return;
-      if (store.deliveryFeedback === 'correct' || store.canTakeOff) return;
+      if (
+        store.phase !== 'playing' ||
+        store.flightState !== 'landed' ||
+        store.deliveryState !== 'pickingGift'
+      ) {
+        return;
+      }
+      if (store.deliveryFeedback === 'correct') return;
 
       let digit = -1;
       if (e.code.startsWith('Digit')) {
@@ -41,23 +46,21 @@ export function GiftInventory() {
 
   if (landedHouseNumber === null) return null;
 
-  const isLocked = deliveryFeedback === 'correct' || canTakeOff;
+  const isLocked = deliveryFeedback === 'correct';
 
   return (
     <div className="inventory-panel" role="dialog" aria-label="Gift inventory">
       <div className="inventory-header">
         <div className="inventory-title">Landed at House #{landedHouseNumber}</div>
         <div className="inventory-subtitle">
-          {canTakeOff ? (
-            <span className="inventory-ready">
-              Got it! Press <span className="keycap keycap-inline">SPACE</span> to take off
-            </span>
-          ) : deliveryFeedback === 'correct' ? (
-            <span className="inventory-got-it">Got it!</span>
+          {deliveryFeedback === 'correct' ? (
+            <span className="inventory-got-it">Got it! Head down the chimney...</span>
           ) : deliveryFeedback === 'wrong' ? (
             <span className="inventory-wrong">Check the house number!</span>
           ) : (
-            <span>Pick the gift for House #{landedHouseNumber} (click or press 1–{gifts.length})</span>
+            <span>
+              Pick the gift for House #{landedHouseNumber} (click or press 1–{gifts.length})
+            </span>
           )}
         </div>
       </div>

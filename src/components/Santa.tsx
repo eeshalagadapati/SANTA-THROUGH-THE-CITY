@@ -18,6 +18,7 @@ export function Santa({ position = [0, 0.56, -0.14] }: SantaProps) {
   const palette = getSleighPalette();
   const shared = getSharedGeometries();
 
+  const santaRootRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
   const pomPomRef = useRef<THREE.Group>(null);
   const upperTorsoRef = useRef<THREE.Group>(null);
@@ -133,6 +134,12 @@ export function Santa({ position = [0, 0.56, -0.14] }: SantaProps) {
     const delta = Math.min(rawDelta, 0.05);
     const t = flightRef.elapsed;
 
+    // Hide seated Santa cleanly while he's climbing the chimney or inside a house
+    if (santaRootRef.current) {
+      santaRootRef.current.visible = flightRef.isSantaOnSleigh;
+      if (!flightRef.isSantaOnSleigh) return;
+    }
+
     // On the start screen, gently turn Santa's head toward the 3/4 rear-right camera
     // so his friendly face is visible. During flight, face forward with subtle turn lean.
     const targetHeadYaw =
@@ -148,6 +155,8 @@ export function Santa({ position = [0, 0.56, -0.14] }: SantaProps) {
     const blend = 1 - Math.exp(-5.0 * delta);
 
     if (headRef.current) {
+      // Hide Santa's head and hat cleanly in first-person so nothing blocks the lens
+      headRef.current.visible = flightRef.viewBlend < 0.3;
       headRef.current.rotation.y += (targetHeadYaw - headRef.current.rotation.y) * blend;
       headRef.current.rotation.x += (targetHeadPitch - headRef.current.rotation.x) * blend;
     }
@@ -166,7 +175,7 @@ export function Santa({ position = [0, 0.56, -0.14] }: SantaProps) {
   });
 
   return (
-    <group position={position} name="santa">
+    <group ref={santaRootRef} position={position} name="santa">
       {/* === SEATED LEGS & BOOTS (inside sleigh footwell) === */}
       {[-0.2, 0.2].map((lx) => (
         <group key={lx} position={[lx, -0.34, -0.14]}>

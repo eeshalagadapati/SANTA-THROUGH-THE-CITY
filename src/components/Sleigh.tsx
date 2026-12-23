@@ -15,6 +15,7 @@ import { getSharedGeometries, getSleighPalette } from './sleighMaterials';
 
 interface TransitionCurve {
   curve: THREE.CubicBezierCurve3;
+  curveLength: number;
   elapsed: number;
   duration: number;
   houseNumber: number;
@@ -132,14 +133,14 @@ function Lantern({ position, side }: LanternProps) {
 export function Sleigh() {
   const groupRef = useRef<THREE.Group>(null);
   const gallopPhaseRef = useRef(0);
-  const gallopBlendRef = useRef(1);
+  const gallopBlendRef = useRef(useGameStore.getState().flightState === 'landed' ? 0 : 1);
   const keysRef = useRef<Record<string, boolean>>({});
   const finishTriggeredRef = useRef(false);
-  const flightStateRef = useRef<FlightState>('flying');
+  const flightStateRef = useRef<FlightState>(useGameStore.getState().flightState);
   const transitionRef = useRef<TransitionCurve | null>(null);
   const approachHouseRef = useRef<number | null>(null);
   const tempPointRef = useRef(new THREE.Vector3());
-  const prevPointRef = useRef(new THREE.Vector3());
+  const tempTangentRef = useRef(new THREE.Vector3());
 
   const phase = useGameStore((s) => s.phase);
   const runId = useGameStore((s) => s.runId);
@@ -328,8 +329,10 @@ export function Sleigh() {
         THREE.MathUtils.lerp(p0.z, p3.z, 0.8)
       );
 
+      const landingCurve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
       transitionRef.current = {
-        curve: new THREE.CubicBezierCurve3(p0, p1, p2, p3),
+        curve: landingCurve,
+        curveLength: landingCurve.getLength(),
         elapsed: 0,
         duration,
         houseNumber: house.houseNumber,
@@ -369,8 +372,10 @@ export function Sleigh() {
         p0.z - landing.takeoffDistanceZ * 0.72
       );
 
+      const takeoffCurve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
       transitionRef.current = {
-        curve: new THREE.CubicBezierCurve3(p0, p1, p2, p3),
+        curve: takeoffCurve,
+        curveLength: takeoffCurve.getLength(),
         elapsed: 0,
         duration: landing.takeoffDuration,
         houseNumber,
@@ -395,6 +400,33 @@ export function Sleigh() {
         e.preventDefault();
       }
 
+      if (e.code === 'KeyC') {
+        if (e.repeat) return;
+        const store = useGameStore.getState();
+        if (
+          store.phase === 'playing' &&
+          store.deliveryState !== 'enteringChimney' &&
+          store.deliveryState !== 'insideRoom' &&
+          store.deliveryState !== 'exitingChimney'
+        ) {
+          store.toggleCameraMode();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyE') {
+        if (e.repeat) return;
+        const store = useGameStore.getState();
+        if (
+          store.phase === 'playing' &&
+          flightStateRef.current === 'landed' &&
+          store.deliveryState === 'readyToEnter'
+        ) {
+          store.beginEnterChimney();
+        }
+        return;
+      }
+
       if (e.code === 'Space') {
         // Ignore held/repeated SPACE presses and ignore SPACE during transitions
         if (e.repeat) return;
@@ -410,7 +442,7 @@ export function Sleigh() {
             startLandingSequence(targetHouse);
           }
         } else if (flightStateRef.current === 'landed') {
-          if (store.canTakeOff) {
+          if (store.deliveryState === 'readyToTakeOff' && store.canTakeOff) {
             startTakeoffSequence();
           }
         }
@@ -437,11 +469,12 @@ export function Sleigh() {
 
   // Reset transform and input state cleanly whenever a new run begins
   useEffect(() => {
+    const storeState = useGameStore.getState();
     finishTriggeredRef.current = false;
     keysRef.current = {};
     gallopPhaseRef.current = 0;
-    gallopBlendRef.current = 1;
-    flightStateRef.current = 'flying';
+    gallopBlendRef.current = storeState.flightState === 'landed' ? 0 : 1;
+    flightStateRef.current = storeState.flightState;
     transitionRef.current = null;
     approachHouseRef.current = null;
 
@@ -451,7 +484,11 @@ export function Sleigh() {
         flightRef.position.y,
         flightRef.position.z
       );
-      groupRef.current.rotation.set(0, 0, 0);
+      groupRef.current.rotation.set(
+        flightRef.rotation.x,
+        flightRef.rotation.y,
+        flightRef.rotation.z
+      );
     }
   }, [runId]);
 
@@ -569,37 +606,35 @@ export function Sleigh() {
       } else if (state === 'landing') {
         const trans = transitionRef.current;
         if (trans) {
-          prevPointRef.current.set(
-            flightRef.position.x,
-            flightRef.position.y,
-            flightRef.position.z
-          );
           trans.elapsed += delta;
           const u = Math.min(1, trans.elapsed / trans.duration);
-          // Quadratic ease-out: continuous gentle start and velvet zero-velocity stop
-          const s = 1 - (1 - u) * (1 - u);
+          // Smooth cubic ease-in-out (smoothstep): zero jerk starting and velvet zero-velocity stop
+          const s = u * u * (3 - 2 * u);
+          const dsDu = 6 * u * (1 - u);
+          const curveSpeed = (trans.curveLength / trans.duration) * dsDu;
+
           trans.curve.getPoint(s, tempPointRef.current);
+          trans.curve.getTangent(s, tempTangentRef.current);
 
           flightRef.position.x = tempPointRef.current.x;
           flightRef.position.y = tempPointRef.current.y;
           flightRef.position.z = tempPointRef.current.z;
 
-          if (delta > 0.0001) {
-            flightRef.velocity.x = (tempPointRef.current.x - prevPointRef.current.x) / delta;
-            flightRef.velocity.y = (tempPointRef.current.y - prevPointRef.current.y) / delta;
-            flightRef.velocity.z = (prevPointRef.current.z - tempPointRef.current.z) / delta;
-          }
+          // Exact analytical tangent velocity — eliminates finite-difference delta jitter
+          flightRef.velocity.x = tempTangentRef.current.x * curveSpeed;
+          flightRef.velocity.y = tempTangentRef.current.y * curveSpeed;
+          flightRef.velocity.z = -tempTangentRef.current.z * curveSpeed;
 
           const remaining = 1 - u;
           const targetPitch = THREE.MathUtils.clamp(
-            flightRef.velocity.y * 0.025 * remaining,
+            flightRef.velocity.y * 0.022 * remaining,
             -0.14,
             0.14
           );
           const targetRoll = THREE.MathUtils.clamp(
-            -flightRef.velocity.x * 0.022 * remaining,
-            -0.2,
-            0.2
+            -flightRef.velocity.x * 0.02 * remaining,
+            -0.18,
+            0.18
           );
           const tiltBlend = 1 - Math.exp(-6.5 * delta);
           flightRef.rotation.x += (targetPitch - flightRef.rotation.x) * tiltBlend;
@@ -607,8 +642,8 @@ export function Sleigh() {
           flightRef.rotation.z += (targetRoll - flightRef.rotation.z) * tiltBlend;
 
           // Reindeer slow down smoothly and settle hooves onto the snowy deck
-          gallopPhaseRef.current += delta * THREE.MathUtils.lerp(8.2, 0, u);
-          gallopBlendRef.current = THREE.MathUtils.clamp(1 - u * u, 0, 1);
+          gallopPhaseRef.current += delta * THREE.MathUtils.lerp(8.2, 0, s);
+          gallopBlendRef.current = THREE.MathUtils.clamp(1 - s, 0, 1);
 
           if (u >= 1) {
             flightRef.velocity.x = 0;
@@ -634,36 +669,39 @@ export function Sleigh() {
       } else if (state === 'takingOff') {
         const trans = transitionRef.current;
         if (trans) {
-          prevPointRef.current.set(
-            flightRef.position.x,
-            flightRef.position.y,
-            flightRef.position.z
-          );
           trans.elapsed += delta;
           const u = Math.min(1, trans.elapsed / trans.duration);
-          // Quadratic ease-in: lifts off gently from standstill and reaches cruise speed smoothly
-          const s = u * u;
+          // Smooth ease-in-out liftoff curve
+          const s = u * u * (3 - 2 * u);
+          const dsDu = 6 * u * (1 - u);
+          const curveSpeed = (trans.curveLength / trans.duration) * dsDu;
+
           trans.curve.getPoint(s, tempPointRef.current);
+          trans.curve.getTangent(s, tempTangentRef.current);
 
           flightRef.position.x = tempPointRef.current.x;
           flightRef.position.y = tempPointRef.current.y;
           flightRef.position.z = tempPointRef.current.z;
 
-          if (delta > 0.0001) {
-            flightRef.velocity.x = (tempPointRef.current.x - prevPointRef.current.x) / delta;
-            flightRef.velocity.y = (tempPointRef.current.y - prevPointRef.current.y) / delta;
-            flightRef.velocity.z = (prevPointRef.current.z - tempPointRef.current.z) / delta;
-          }
+          // Blend analytical takeoff tangent smoothly into cruise forward speed
+          const rawVz = -tempTangentRef.current.z * curveSpeed;
+          flightRef.velocity.x = tempTangentRef.current.x * curveSpeed;
+          flightRef.velocity.y = tempTangentRef.current.y * curveSpeed;
+          flightRef.velocity.z = THREE.MathUtils.lerp(
+            rawVz,
+            movement.forwardSpeed,
+            u * u
+          );
 
-          const targetPitch = Math.sin(u * Math.PI) * 0.14;
+          const targetPitch = Math.sin(u * Math.PI) * 0.13;
           const tiltBlend = 1 - Math.exp(-6.0 * delta);
           flightRef.rotation.x += (targetPitch - flightRef.rotation.x) * tiltBlend;
           flightRef.rotation.y += (0 - flightRef.rotation.y) * tiltBlend;
           flightRef.rotation.z += (0 - flightRef.rotation.z) * tiltBlend;
 
           // Reindeer ramp smoothly back into full gallop
-          gallopPhaseRef.current += delta * THREE.MathUtils.lerp(1.5, 8.2, u);
-          gallopBlendRef.current = THREE.MathUtils.clamp(u, 0, 1);
+          gallopPhaseRef.current += delta * THREE.MathUtils.lerp(1.5, 8.2, s);
+          gallopBlendRef.current = THREE.MathUtils.clamp(s, 0, 1);
 
           if (u >= 1) {
             flightRef.velocity.x = 0;

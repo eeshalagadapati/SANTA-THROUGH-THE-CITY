@@ -13,7 +13,6 @@ function createHouseNumberTexture(houseNumber: number): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Rounded dark badge with warm gold rim
     const pad = 10;
     const r = 24;
     const w = canvas.width - pad * 2;
@@ -36,7 +35,6 @@ function createHouseNumberTexture(houseNumber: number): THREE.CanvasTexture {
     ctx.strokeStyle = '#ffd26a';
     ctx.stroke();
 
-    // Crisp house number text
     ctx.fillStyle = '#fff6dc';
     ctx.font = 'bold 68px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -50,7 +48,15 @@ function createHouseNumberTexture(houseNumber: number): THREE.CanvasTexture {
   return texture;
 }
 
-function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidth: number; deckDepth: number }) {
+function TargetBeacon({
+  deckY,
+  deckWidth,
+  deckDepth,
+}: {
+  deckY: number;
+  deckWidth: number;
+  deckDepth: number;
+}) {
   const ringRef = useRef<THREE.Mesh>(null);
   const beamRef = useRef<THREE.Mesh>(null);
 
@@ -67,29 +73,16 @@ function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidt
 
     if (beamRef.current) {
       const mat = beamRef.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.09 + pulse * 0.07;
+      mat.opacity = 0.1 + pulse * 0.08;
     }
   });
 
   return (
     <group position={[0, deckY, 0]} name="target-house-marker">
-      {/* Soft glowing pad border framing the flat landing deck */}
       <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[3.4, 3.85, 36]} />
         <meshBasicMaterial
           color="#ffe082"
-          transparent
-          opacity={0.7}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* Outer pulsing golden ring */}
-      <mesh ref={ringRef} position={[0, 0.065, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[4.1, 4.55, 36]} />
-        <meshBasicMaterial
-          color="#ffca4d"
           transparent
           opacity={0.75}
           depthWrite={false}
@@ -97,7 +90,17 @@ function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidt
         />
       </mesh>
 
-      {/* Soft translucent deck highlight strip */}
+      <mesh ref={ringRef} position={[0, 0.065, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[4.1, 4.55, 36]} />
+        <meshBasicMaterial
+          color="#ffca4d"
+          transparent
+          opacity={0.8}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+
       <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[deckWidth - 1.2, deckDepth - 1.2]} />
         <meshBasicMaterial
@@ -108,19 +111,18 @@ function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidt
         />
       </mesh>
 
-      {/* Gentle rising beacon light column so next house stands out through fog */}
-      <mesh ref={beamRef} position={[0, 8.5, 0]}>
-        <cylinderGeometry args={[3.2, 4.4, 17, 24, 1, true]} />
+      {/* Tall gentle rising light column so the next house reads clearly in both 1st and 3rd person */}
+      <mesh ref={beamRef} position={[0, 9.5, 0]}>
+        <cylinderGeometry args={[3.0, 4.4, 19, 24, 1, true]} />
         <meshBasicMaterial
           color="#ffe08a"
           transparent
-          opacity={0.11}
+          opacity={0.12}
           side={THREE.DoubleSide}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Warm local glow across the landing deck */}
       <pointLight
         position={[0, 4.2, 0]}
         color="#ffd273"
@@ -132,13 +134,157 @@ function TargetBeacon({ deckY, deckWidth, deckDepth }: { deckY: number; deckWidt
   );
 }
 
+/**
+ * Instanced repeated house details across all houses (windows, plinths, corner posts)
+ * to keep draw calls low and frame times smooth.
+ */
+function InstancedHouseDetails() {
+  const phase = useGameStore((s) => s.phase);
+  const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
+  const deliveredHouseNumbers = useGameStore((s) => s.deliveredHouseNumbers);
+
+  const plinthsRef = useRef<THREE.InstancedMesh>(null);
+  const windowsRef = useRef<THREE.InstancedMesh>(null);
+  const postsRef = useRef<THREE.InstancedMesh>(null);
+
+  const houses = LEVEL_CONFIG.houses;
+  const windowsPerHouse = 8;
+  const postsPerHouse = 4;
+
+  // Populate static plinth and glowing window matrices once
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+
+    if (plinthsRef.current) {
+      houses.forEach((h, i) => {
+        dummy.position.set(h.x, 0.2, h.z);
+        dummy.rotation.set(0, h.rotationY, 0);
+        dummy.scale.set(h.width + 0.35, 0.4, h.depth + 0.35);
+        dummy.updateMatrix();
+        plinthsRef.current!.setMatrixAt(i, dummy.matrix);
+      });
+      plinthsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (windowsRef.current) {
+      let idx = 0;
+      houses.forEach((h) => {
+        const wy = h.wallHeight * 0.56;
+        const frontZ = h.z + h.depth * 0.5 + 0.03;
+        const backZ = h.z - h.depth * 0.5 - 0.03;
+        const sideX = h.width * 0.5 + 0.03;
+
+        // 2 front (+Z) windows
+        for (const wx of [-h.width * 0.29, h.width * 0.29]) {
+          dummy.position.set(h.x + wx, wy, frontZ);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1.35, 1.2, 0.08);
+          dummy.updateMatrix();
+          windowsRef.current!.setMatrixAt(idx++, dummy.matrix);
+        }
+        // 2 back (-Z) windows
+        for (const wx of [-h.width * 0.27, h.width * 0.27]) {
+          dummy.position.set(h.x + wx, wy, backZ);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1.35, 1.2, 0.08);
+          dummy.updateMatrix();
+          windowsRef.current!.setMatrixAt(idx++, dummy.matrix);
+        }
+        // 4 side windows
+        for (const wz of [-h.depth * 0.22, h.depth * 0.22]) {
+          for (const sx of [-sideX, sideX]) {
+            dummy.position.set(h.x + sx, wy, h.z + wz);
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.set(0.08, 1.15, 1.35);
+            dummy.updateMatrix();
+            windowsRef.current!.setMatrixAt(idx++, dummy.matrix);
+          }
+        }
+      });
+      windowsRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [houses]);
+
+  // Populate deck corner post positions once
+  useEffect(() => {
+    if (!postsRef.current) return;
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+
+    houses.forEach((h) => {
+      const deckW = h.width + 0.9;
+      const deckD = h.depth + 0.9;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          dummy.position.set(
+            h.x + sx * (deckW * 0.5 - 0.22),
+            h.deckY + 0.24,
+            h.z + sz * (deckD * 0.5 - 0.22)
+          );
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          postsRef.current!.setMatrixAt(idx++, dummy.matrix);
+        }
+      }
+    });
+    postsRef.current.instanceMatrix.needsUpdate = true;
+  }, [houses]);
+
+  // Update corner post instance colors on discrete delivery/target events only
+  useEffect(() => {
+    const mesh = postsRef.current;
+    if (!mesh) return;
+    const deliveredColor = new THREE.Color('#5cd68d');
+    const targetColor = new THREE.Color('#ffd46e');
+    const idleColor = new THREE.Color('#b7c7de');
+    let idx = 0;
+
+    houses.forEach((h, houseIndex) => {
+      const isDelivered = deliveredHouseNumbers.includes(h.houseNumber);
+      const isTarget = phase === 'playing' && houseIndex === targetHouseIndex;
+      const color = isDelivered ? deliveredColor : isTarget ? targetColor : idleColor;
+      for (let p = 0; p < postsPerHouse; p++) {
+        mesh.setColorAt(idx++, color);
+      }
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [houses, phase, targetHouseIndex, deliveredHouseNumbers]);
+
+  return (
+    <>
+      <instancedMesh ref={plinthsRef} args={[undefined, undefined, houses.length]} receiveShadow>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#58606d" roughness={0.95} />
+      </instancedMesh>
+
+      <instancedMesh
+        ref={windowsRef}
+        args={[undefined, undefined, houses.length * windowsPerHouse]}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial
+          color="#ffe29a"
+          emissive="#ffb84d"
+          emissiveIntensity={1.2}
+          roughness={0.3}
+        />
+      </instancedMesh>
+
+      <instancedMesh ref={postsRef} args={[undefined, undefined, houses.length * postsPerHouse]}>
+        <boxGeometry args={[0.28, 0.48, 0.28]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.5} />
+      </instancedMesh>
+    </>
+  );
+}
+
 interface HouseProps {
   house: HousePlacement;
   isTarget: boolean;
-  isDelivered: boolean;
 }
 
-function House({ house, isTarget, isDelivered }: HouseProps) {
+function House({ house, isTarget }: HouseProps) {
   const {
     houseNumber,
     x,
@@ -167,22 +313,13 @@ function House({ house, isTarget, isDelivered }: HouseProps) {
 
   const deckW = width + 0.9;
   const deckD = depth + 0.9;
-  const windowY = wallHeight * 0.56;
   const frontZ = depth * 0.5 + 0.03;
-  const backZ = -depth * 0.5 - 0.03;
-  const sideX = width * 0.5 + 0.03;
 
   const chimneyCenterY = deckY + chimneyHeight * 0.5;
   const chimneyTopY = deckY + chimneyHeight;
 
   return (
     <group position={[x, 0, z]} rotation={[0, rotationY, 0]} name={`house-${houseNumber}`}>
-      {/* Stone foundation plinth */}
-      <mesh position={[0, 0.2, 0]} receiveShadow>
-        <boxGeometry args={[width + 0.35, 0.4, depth + 0.35]} />
-        <meshStandardMaterial color="#58606d" roughness={0.95} />
-      </mesh>
-
       {/* Main box walls */}
       <mesh position={[0, wallHeight * 0.5, 0]} castShadow receiveShadow>
         <boxGeometry args={[width, wallHeight, depth]} />
@@ -200,24 +337,6 @@ function House({ house, isTarget, isDelivered }: HouseProps) {
         <boxGeometry args={[deckW - 0.16, 0.12, deckD - 0.16]} />
         <meshStandardMaterial color="#eaf2ff" roughness={0.92} />
       </mesh>
-
-      {/* Subtle corner snow-trim posts along deck edges */}
-      {[-1, 1].map((sx) =>
-        [-1, 1].map((sz) => (
-          <mesh
-            key={`${sx}-${sz}`}
-            position={[sx * (deckW * 0.5 - 0.22), deckY + 0.24, sz * (deckD * 0.5 - 0.22)]}
-          >
-            <boxGeometry args={[0.28, 0.48, 0.28]} />
-            <meshStandardMaterial
-              color={isDelivered ? '#5cd68d' : isTarget ? '#ffd46e' : '#b7c7de'}
-              emissive={isDelivered ? '#2aa85e' : isTarget ? '#ffb238' : '#000000'}
-              emissiveIntensity={isDelivered ? 0.7 : isTarget ? 0.9 : 0}
-              roughness={0.5}
-            />
-          </mesh>
-        ))
-      )}
 
       {/* Chimney placed cleanly off to the side-rear so landing deck stays open */}
       <mesh position={[chimneyOffsetX, chimneyCenterY, chimneyOffsetZ]} castShadow>
@@ -238,56 +357,6 @@ function House({ house, isTarget, isDelivered }: HouseProps) {
         <boxGeometry args={[1.3, 2.1, 0.08]} />
         <meshStandardMaterial color={doorColor} roughness={0.8} />
       </mesh>
-
-      {/* Warm lit windows on approaching (+Z) wall */}
-      {[-width * 0.29, width * 0.29].map((wx) => (
-        <mesh key={wx} position={[wx, windowY, frontZ]}>
-          <boxGeometry args={[1.35, 1.2, 0.08]} />
-          <meshStandardMaterial
-            color="#ffe29a"
-            emissive="#ffb84d"
-            emissiveIntensity={1.25}
-            roughness={0.3}
-          />
-        </mesh>
-      ))}
-
-      {/* Warm lit windows on far (-Z) wall */}
-      {[-width * 0.27, width * 0.27].map((wx) => (
-        <mesh key={wx} position={[wx, windowY, backZ]}>
-          <boxGeometry args={[1.35, 1.2, 0.08]} />
-          <meshStandardMaterial
-            color="#ffe29a"
-            emissive="#ffb84d"
-            emissiveIntensity={1.0}
-            roughness={0.3}
-          />
-        </mesh>
-      ))}
-
-      {/* Warm lit side windows */}
-      {[-depth * 0.22, depth * 0.22].map((wz) => (
-        <group key={wz}>
-          <mesh position={[-sideX, windowY, wz]}>
-            <boxGeometry args={[0.08, 1.15, 1.35]} />
-            <meshStandardMaterial
-              color="#ffe29a"
-              emissive="#ffb84d"
-              emissiveIntensity={1.15}
-              roughness={0.3}
-            />
-          </mesh>
-          <mesh position={[sideX, windowY, wz]}>
-            <boxGeometry args={[0.08, 1.15, 1.35]} />
-            <meshStandardMaterial
-              color="#ffe29a"
-              emissive="#ffb84d"
-              emissiveIntensity={1.15}
-              roughness={0.3}
-            />
-          </mesh>
-        </group>
-      ))}
 
       {/* Crisp House Number Sign facing approaching player (+Z wall) */}
       <mesh position={[0, wallHeight - 0.55, frontZ + 0.08]}>
@@ -312,16 +381,15 @@ function House({ house, isTarget, isDelivered }: HouseProps) {
 export function Houses() {
   const phase = useGameStore((s) => s.phase);
   const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
-  const deliveredHouseNumbers = useGameStore((s) => s.deliveredHouseNumbers);
 
   return (
     <group name="houses-row">
+      <InstancedHouseDetails />
       {LEVEL_CONFIG.houses.map((house, index) => (
         <House
           key={house.id}
           house={house}
           isTarget={phase === 'playing' && index === targetHouseIndex}
-          isDelivered={deliveredHouseNumbers.includes(house.houseNumber)}
         />
       ))}
     </group>

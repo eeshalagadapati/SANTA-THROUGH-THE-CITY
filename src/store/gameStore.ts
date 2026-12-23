@@ -1,10 +1,20 @@
 import { create } from 'zustand';
 import { LEVEL_CONFIG } from '../config/levelConfig';
-import { resetFlightState } from '../state/flightRef';
+import { flightRef, resetFlightState } from '../state/flightRef';
 
 export type GamePhase = 'menu' | 'playing' | 'complete';
 export type FlightState = 'flying' | 'landing' | 'landed' | 'takingOff';
 export type DeliveryFeedback = 'idle' | 'correct' | 'wrong';
+export type CameraMode = 'thirdPerson' | 'firstPerson';
+export type DeliveryState =
+  | 'none'
+  | 'pickingGift'
+  | 'readyToEnter'
+  | 'enteringChimney'
+  | 'insideRoom'
+  | 'exitingChimney'
+  | 'readyToTakeOff';
+export type RoomPrompt = 'placeGift' | 'exitChimney' | null;
 
 export interface GiftItem {
   id: string;
@@ -21,7 +31,11 @@ export interface MissedNotice {
 interface GameStore {
   phase: GamePhase;
   flightState: FlightState;
+  deliveryState: DeliveryState;
+  cameraMode: CameraMode;
   runId: number;
+  levelSeed: number;
+  roomDebugReroll: number;
   targetHouseIndex: number;
   approachHouseNumber: number | null;
   landedHouseNumber: number | null;
@@ -35,14 +49,29 @@ interface GameStore {
   deliveryFeedback: DeliveryFeedback;
   canTakeOff: boolean;
 
+  activeGiftWrapColor: string | null;
+  giftPlacedInRoom: boolean;
+  roomPrompt: RoomPrompt;
+  isScreenFaded: boolean;
+
   startGame: () => void;
   completeLevel: () => void;
   replayGame: () => void;
+  toggleCameraMode: () => void;
+  rerollCurrentRoom: () => void;
 
   setFlightState: (flightState: FlightState) => void;
   setApproachHouseNumber: (houseNumber: number | null) => void;
   enterLanded: (houseNumber: number) => void;
   selectGift: (giftId: string) => void;
+  beginEnterChimney: () => void;
+  enterInteriorRoom: () => void;
+  placeGiftUnderTree: () => void;
+  beginExitChimney: () => void;
+  finishExitChimney: () => void;
+  setRoomPrompt: (prompt: RoomPrompt) => void;
+  setScreenFaded: (faded: boolean) => void;
+
   beginTakeoff: () => void;
   finishTakeoff: () => void;
   markHouseMissed: (houseNumber: number) => void;
@@ -50,13 +79,21 @@ interface GameStore {
 }
 
 let missedCounter = 0;
-let removeGiftTimer: number | null = null;
+let pendingTimers: number[] = [];
 
-function clearPendingGiftTimer(): void {
-  if (removeGiftTimer !== null) {
-    window.clearTimeout(removeGiftTimer);
-    removeGiftTimer = null;
+function scheduleTimer(callback: () => void, ms: number): void {
+  const id = window.setTimeout(() => {
+    pendingTimers = pendingTimers.filter((t) => t !== id);
+    callback();
+  }, ms);
+  pendingTimers.push(id);
+}
+
+function clearPendingTimers(): void {
+  for (const id of pendingTimers) {
+    window.clearTimeout(id);
   }
+  pendingTimers = [];
 }
 
 function buildShuffledGifts(): GiftItem[] {
@@ -76,9 +113,15 @@ function buildShuffledGifts(): GiftItem[] {
   return list;
 }
 
+function generateLevelSeed(): number {
+  return Math.floor(Math.random() * 1_000_000_000) + 1;
+}
+
 function createInitialDeliveryState() {
   return {
     flightState: 'flying' as FlightState,
+    deliveryState: 'none' as DeliveryState,
+    roomDebugReroll: 0,
     targetHouseIndex: 0,
     approachHouseNumber: null as number | null,
     landedHouseNumber: null as number | null,
@@ -90,45 +133,71 @@ function createInitialDeliveryState() {
     wrongAttemptCount: 0,
     deliveryFeedback: 'idle' as DeliveryFeedback,
     canTakeOff: false,
+    activeGiftWrapColor: null as string | null,
+    giftPlacedInRoom: false,
+    roomPrompt: null as RoomPrompt,
+    isScreenFaded: false,
   };
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
   phase: 'menu',
+  cameraMode: 'thirdPerson',
   runId: 0,
+  levelSeed: generateLevelSeed(),
   ...createInitialDeliveryState(),
 
+  toggleCameraMode: () =>
+    set((state) => ({
+      cameraMode: state.cameraMode === 'thirdPerson' ? 'firstPerson' : 'thirdPerson',
+    })),
+
+  rerollCurrentRoom: () =>
+    set((state) => {
+      if (state.phase !== 'playing' || state.deliveryState !== 'insideRoom') return state;
+      return {
+        roomDebugReroll: state.roomDebugReroll + 1,
+        roomPrompt: null,
+      };
+    }),
+
   startGame: () => {
-    clearPendingGiftTimer();
+    clearPendingTimers();
     resetFlightState();
     set((state) => ({
       phase: 'playing',
       runId: state.runId + 1,
+      levelSeed: generateLevelSeed(),
       ...createInitialDeliveryState(),
     }));
   },
 
   completeLevel: () => {
-    clearPendingGiftTimer();
+    clearPendingTimers();
+    flightRef.isSantaOnSleigh = true;
     set((state) => {
       if (state.phase !== 'playing') return state;
       return {
         phase: 'complete',
+        deliveryState: 'none',
         approachHouseNumber: null,
         landedHouseNumber: null,
         correctGiftId: null,
         wrongGiftId: null,
         canTakeOff: false,
+        roomPrompt: null,
+        isScreenFaded: false,
       };
     });
   },
 
   replayGame: () => {
-    clearPendingGiftTimer();
+    clearPendingTimers();
     resetFlightState();
     set((state) => ({
       phase: 'playing',
       runId: state.runId + 1,
+      levelSeed: generateLevelSeed(),
       ...createInitialDeliveryState(),
     }));
   },
@@ -148,12 +217,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
   enterLanded: (houseNumber) =>
     set({
       flightState: 'landed',
+      deliveryState: 'pickingGift',
+      roomDebugReroll: 0,
       approachHouseNumber: null,
       landedHouseNumber: houseNumber,
       correctGiftId: null,
       wrongGiftId: null,
       deliveryFeedback: 'idle',
       canTakeOff: false,
+      giftPlacedInRoom: false,
+      roomPrompt: null,
     }),
 
   selectGift: (giftId) => {
@@ -161,9 +234,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (
       state.phase !== 'playing' ||
       state.flightState !== 'landed' ||
+      state.deliveryState !== 'pickingGift' ||
       state.landedHouseNumber === null ||
-      state.deliveryFeedback === 'correct' ||
-      state.canTakeOff
+      state.deliveryFeedback === 'correct'
     ) {
       return;
     }
@@ -172,31 +245,31 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!gift) return;
 
     if (gift.houseNumber === state.landedHouseNumber) {
-      const targetHouseNum = state.landedHouseNumber;
-      const delivered = state.deliveredHouseNumbers.includes(targetHouseNum)
-        ? state.deliveredHouseNumbers
-        : [...state.deliveredHouseNumbers, targetHouseNum];
-
       set({
         correctGiftId: gift.id,
         wrongGiftId: null,
         deliveryFeedback: 'correct',
-        deliveredHouseNumbers: delivered,
+        activeGiftWrapColor: gift.wrapColor,
         canTakeOff: false,
       });
 
-      // Keep the chosen gift highlighted briefly with "Got it!", then remove it and unlock takeoff
-      clearPendingGiftTimer();
-      removeGiftTimer = window.setTimeout(() => {
-        removeGiftTimer = null;
+      // Keep the chosen gift highlighted briefly with "Got it!", then remove it from
+      // inventory and prompt Santa to enter the chimney (house counts as delivered only
+      // once the gift is placed under the tree).
+      scheduleTimer(() => {
         set((curr) => {
-          if (curr.phase !== 'playing' || curr.flightState !== 'landed') {
+          if (
+            curr.phase !== 'playing' ||
+            curr.flightState !== 'landed' ||
+            curr.deliveryState !== 'pickingGift'
+          ) {
             return curr;
           }
           return {
             gifts: curr.gifts.filter((g) => g.id !== gift.id),
             correctGiftId: null,
-            canTakeOff: true,
+            deliveryState: 'readyToEnter',
+            giftPlacedInRoom: false,
           };
         });
       }, 600);
@@ -209,16 +282,125 @@ export const useGameStore = create<GameStore>((set, get) => ({
     }
   },
 
+  beginEnterChimney: () => {
+    const state = get();
+    if (
+      state.phase !== 'playing' ||
+      state.flightState !== 'landed' ||
+      state.deliveryState !== 'readyToEnter'
+    ) {
+      return;
+    }
+    flightRef.isSantaOnSleigh = false;
+    set({
+      deliveryState: 'enteringChimney',
+      roomPrompt: null,
+    });
+  },
+
+  enterInteriorRoom: () => {
+    const state = get();
+    if (state.phase !== 'playing' || state.deliveryState !== 'enteringChimney') return;
+    flightRef.isSantaOnSleigh = false;
+    set({
+      deliveryState: 'insideRoom',
+      roomPrompt: null,
+      giftPlacedInRoom: false,
+    });
+    // Fade back in once the indoor room has mounted
+    scheduleTimer(() => {
+      set((curr) =>
+        curr.deliveryState === 'insideRoom' ? { isScreenFaded: false } : curr
+      );
+    }, 120);
+  },
+
+  placeGiftUnderTree: () => {
+    const state = get();
+    if (
+      state.phase !== 'playing' ||
+      state.deliveryState !== 'insideRoom' ||
+      state.giftPlacedInRoom ||
+      state.landedHouseNumber === null
+    ) {
+      return;
+    }
+    const houseNumber = state.landedHouseNumber;
+    const delivered = state.deliveredHouseNumbers.includes(houseNumber)
+      ? state.deliveredHouseNumbers
+      : [...state.deliveredHouseNumbers, houseNumber];
+
+    set({
+      giftPlacedInRoom: true,
+      deliveredHouseNumbers: delivered,
+      roomPrompt: null,
+    });
+  },
+
+  beginExitChimney: () => {
+    const state = get();
+    if (
+      state.phase !== 'playing' ||
+      state.deliveryState !== 'insideRoom' ||
+      !state.giftPlacedInRoom
+    ) {
+      return;
+    }
+    set({
+      isScreenFaded: true,
+      roomPrompt: null,
+    });
+    scheduleTimer(() => {
+      const curr = get();
+      if (curr.phase !== 'playing' || curr.deliveryState !== 'insideRoom') return;
+      flightRef.isSantaOnSleigh = false;
+      set({
+        deliveryState: 'exitingChimney',
+        isScreenFaded: false,
+      });
+    }, 360);
+  },
+
+  finishExitChimney: () => {
+    const state = get();
+    if (state.phase !== 'playing' || state.deliveryState !== 'exitingChimney') return;
+    flightRef.isSantaOnSleigh = true;
+    set({
+      deliveryState: 'readyToTakeOff',
+      canTakeOff: true,
+      activeGiftWrapColor: null,
+      roomPrompt: null,
+    });
+  },
+
+  setRoomPrompt: (prompt) =>
+    set((state) => {
+      if (state.roomPrompt === prompt) return state;
+      return { roomPrompt: prompt };
+    }),
+
+  setScreenFaded: (faded) =>
+    set((state) => {
+      if (state.isScreenFaded === faded) return state;
+      return { isScreenFaded: faded };
+    }),
+
   beginTakeoff: () => {
-    clearPendingGiftTimer();
+    clearPendingTimers();
+    flightRef.isSantaOnSleigh = true;
     set({
       flightState: 'takingOff',
+      deliveryState: 'none',
       approachHouseNumber: null,
       landedHouseNumber: null,
       correctGiftId: null,
       wrongGiftId: null,
       deliveryFeedback: 'idle',
       canTakeOff: false,
+      activeGiftWrapColor: null,
+      giftPlacedInRoom: false,
+      roomPrompt: null,
+      isScreenFaded: false,
     });
   },
 

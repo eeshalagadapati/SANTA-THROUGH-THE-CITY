@@ -277,6 +277,39 @@ body,
   text-transform: uppercase;
 }
 
+.camera-toggle-btn {
+  position: fixed;
+  top: 22px;
+  right: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(186, 214, 255, 0.32);
+  background: rgba(11, 21, 40, 0.78);
+  color: #eef4ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  z-index: 14;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.camera-toggle-btn:hover {
+  background: rgba(20, 38, 70, 0.9);
+  border-color: rgba(255, 216, 138, 0.7);
+  transform: translateY(-1px);
+}
+
+.camera-toggle-btn:focus-visible {
+  outline: 2px solid #ffd88a;
+  outline-offset: 2px;
+}
+
 .hud-next-house {
   margin-top: 8px;
   text-align: center;
@@ -486,6 +519,20 @@ body,
   font-size: 15px;
   font-weight: 700;
   color: #ffffff;
+}
+
+.screen-fade {
+  position: fixed;
+  inset: 0;
+  background: #070b14;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.34s ease;
+  z-index: 30;
+}
+
+.screen-fade-active {
+  opacity: 1;
 }
 
 .prompt-pill {
