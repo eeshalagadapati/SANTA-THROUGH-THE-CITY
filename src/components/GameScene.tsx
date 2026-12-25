@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber';
 import { useGameStore } from '../store/gameStore';
+import { BirdsHazard } from './BirdsHazard';
 import { Camera } from './Camera';
 import { Environment } from './Environment';
 import { Houses } from './Houses';
@@ -28,6 +29,7 @@ export function GameScene() {
             <Environment />
             <Houses />
             <Sleigh />
+            <BirdsHazard />
             {showChimneySanta && <RooftopChimneySequence />}
           </>
         )}

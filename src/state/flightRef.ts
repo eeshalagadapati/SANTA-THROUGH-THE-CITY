@@ -10,6 +10,8 @@ export interface FlightTelemetry {
   viewBlend: number;
   /** False while Santa is climbing into/out of the chimney or walking inside the house. */
   isSantaOnSleigh: boolean;
+  /** Remaining sleigh/camera shake time (seconds) after a bird hit. */
+  shakeTimer: number;
 }
 
 /**
@@ -24,6 +26,7 @@ export const flightRef: FlightTelemetry = {
   elapsed: 0,
   viewBlend: 0,
   isSantaOnSleigh: true,
+  shakeTimer: 0,
 };
 
 export function resetFlightState(): void {
@@ -42,4 +45,5 @@ export function resetFlightState(): void {
   flightRef.progress = 0;
   flightRef.elapsed = 0;
   flightRef.isSantaOnSleigh = true;
+  flightRef.shakeTimer = 0;
 }

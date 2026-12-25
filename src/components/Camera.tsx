@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { HAZARDS_CONFIG } from '../config/hazardsConfig';
 import { LEVEL_CONFIG } from '../config/levelConfig';
 import { ROOM_LAYOUT } from '../config/roomConfig';
 import { flightRef } from '../state/flightRef';
@@ -199,6 +200,19 @@ export function Camera() {
       camera.position.copy(tpPosRef.current);
       blendedLookRef.current.copy(tpLookRef.current);
       camera.up.set(0, 1, 0);
+    }
+
+    // Subtle decaying camera shake after a bird hit (minimal in first-person)
+    if (flightRef.shakeTimer > 0 && phase === 'playing') {
+      const ratio = flightRef.shakeTimer / HAZARDS_CONFIG.shakeDurationSeconds;
+      const shakeAmp =
+        THREE.MathUtils.lerp(
+          HAZARDS_CONFIG.shakeIntensityThirdPerson * 0.28,
+          HAZARDS_CONFIG.shakeIntensityFirstPerson * 0.65,
+          blend
+        ) * ratio;
+      camera.position.x += Math.sin(elapsed * 42) * shakeAmp;
+      camera.position.y += Math.cos(elapsed * 51) * shakeAmp * 0.6;
     }
 
     camera.lookAt(blendedLookRef.current);

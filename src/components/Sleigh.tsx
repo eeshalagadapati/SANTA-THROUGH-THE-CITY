@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { HAZARDS_CONFIG } from '../config/hazardsConfig';
 import {
   getMinHouseClearanceY,
   isInLandingZone,
@@ -414,6 +415,15 @@ export function Sleigh() {
         return;
       }
 
+      if (e.code === 'KeyH') {
+        if (e.repeat) return;
+        const store = useGameStore.getState();
+        if (store.phase === 'playing' && flightStateRef.current === 'flying') {
+          store.triggerHonk();
+        }
+        return;
+      }
+
       if (e.code === 'KeyE') {
         if (e.repeat) return;
         const store = useGameStore.getState();
@@ -437,6 +447,7 @@ export function Sleigh() {
           const targetHouse = LEVEL_CONFIG.houses[store.targetHouseIndex];
           if (
             targetHouse &&
+            !store.lostHouseNumbers.includes(targetHouse.houseNumber) &&
             isInLandingZone(flightRef.position.x, flightRef.position.z, targetHouse)
           ) {
             startLandingSequence(targetHouse);
@@ -581,9 +592,15 @@ export function Sleigh() {
         gallopPhaseRef.current += delta * 8.2;
         gallopBlendRef.current += (1 - gallopBlendRef.current) * (1 - Math.exp(-6.0 * delta));
 
+        // Skip any houses whose gifts were lost so they are never targeted
+        if (store.lostHouseNumbers.length > 0) {
+          store.skipLostTargetHouses();
+        }
+
         // Check approach landing zone and missed stop for current target house
-        const targetHouse = LEVEL_CONFIG.houses[store.targetHouseIndex];
-        if (targetHouse) {
+        const updatedStore = useGameStore.getState();
+        const targetHouse = LEVEL_CONFIG.houses[updatedStore.targetHouseIndex];
+        if (targetHouse && !updatedStore.lostHouseNumbers.includes(targetHouse.houseNumber)) {
           const inZone = isInLandingZone(
             flightRef.position.x,
             flightRef.position.z,
@@ -752,15 +769,34 @@ export function Sleigh() {
       flightRef.progress = 1;
     }
 
+    // Decaying sleigh shake on bird hit (kept very subtle in first-person view)
+    let shakeX = 0;
+    let shakeY = 0;
+    let shakeRoll = 0;
+    if (flightRef.shakeTimer > 0) {
+      flightRef.shakeTimer = Math.max(0, flightRef.shakeTimer - delta);
+      const ratio = flightRef.shakeTimer / HAZARDS_CONFIG.shakeDurationSeconds;
+      const amp =
+        THREE.MathUtils.lerp(
+          HAZARDS_CONFIG.shakeIntensityThirdPerson,
+          HAZARDS_CONFIG.shakeIntensityFirstPerson,
+          flightRef.viewBlend
+        ) * ratio;
+      const tShake = flightRef.elapsed * 38;
+      shakeX = Math.sin(tShake) * amp;
+      shakeY = Math.cos(tShake * 1.3) * amp * 0.65;
+      shakeRoll = Math.sin(tShake * 0.9) * amp * 0.25;
+    }
+
     group.position.set(
-      flightRef.position.x,
-      flightRef.position.y,
+      flightRef.position.x + shakeX,
+      flightRef.position.y + shakeY,
       flightRef.position.z
     );
     group.rotation.set(
       flightRef.rotation.x,
       flightRef.rotation.y,
-      flightRef.rotation.z
+      flightRef.rotation.z + shakeRoll
     );
   });
 

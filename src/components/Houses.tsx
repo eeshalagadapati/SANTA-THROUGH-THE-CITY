@@ -142,6 +142,7 @@ function InstancedHouseDetails() {
   const phase = useGameStore((s) => s.phase);
   const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
   const deliveredHouseNumbers = useGameStore((s) => s.deliveredHouseNumbers);
+  const lostHouseNumbers = useGameStore((s) => s.lostHouseNumbers);
 
   const plinthsRef = useRef<THREE.InstancedMesh>(null);
   const windowsRef = useRef<THREE.InstancedMesh>(null);
@@ -236,20 +237,28 @@ function InstancedHouseDetails() {
     const mesh = postsRef.current;
     if (!mesh) return;
     const deliveredColor = new THREE.Color('#5cd68d');
+    const lostColor = new THREE.Color('#a85058');
     const targetColor = new THREE.Color('#ffd46e');
     const idleColor = new THREE.Color('#b7c7de');
     let idx = 0;
 
     houses.forEach((h, houseIndex) => {
       const isDelivered = deliveredHouseNumbers.includes(h.houseNumber);
-      const isTarget = phase === 'playing' && houseIndex === targetHouseIndex;
-      const color = isDelivered ? deliveredColor : isTarget ? targetColor : idleColor;
+      const isLost = lostHouseNumbers.includes(h.houseNumber);
+      const isTarget = phase === 'playing' && !isLost && houseIndex === targetHouseIndex;
+      const color = isDelivered
+        ? deliveredColor
+        : isLost
+          ? lostColor
+          : isTarget
+            ? targetColor
+            : idleColor;
       for (let p = 0; p < postsPerHouse; p++) {
         mesh.setColorAt(idx++, color);
       }
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [houses, phase, targetHouseIndex, deliveredHouseNumbers]);
+  }, [houses, phase, targetHouseIndex, deliveredHouseNumbers, lostHouseNumbers]);
 
   return (
     <>
@@ -381,6 +390,7 @@ function House({ house, isTarget }: HouseProps) {
 export function Houses() {
   const phase = useGameStore((s) => s.phase);
   const targetHouseIndex = useGameStore((s) => s.targetHouseIndex);
+  const lostHouseNumbers = useGameStore((s) => s.lostHouseNumbers);
 
   return (
     <group name="houses-row">
@@ -389,7 +399,11 @@ export function Houses() {
         <House
           key={house.id}
           house={house}
-          isTarget={phase === 'playing' && index === targetHouseIndex}
+          isTarget={
+            phase === 'playing' &&
+            index === targetHouseIndex &&
+            !lostHouseNumbers.includes(house.houseNumber)
+          }
         />
       ))}
     </group>
