@@ -602,7 +602,7 @@ export function UI() {
     <div className="ui-overlay">
       <div className="ui-card ui-card-menu">
         <div className="menu-top-bar">
-          <span className="ui-badge">Complete Edition</span>
+          <span className="ui-badge">Phase 1</span>
           <button
             type="button"
             className="small-hud-btn"
