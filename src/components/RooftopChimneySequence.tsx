@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { LEVEL_CONFIG } from '../config/levelConfig';
+import { getLevelConfig } from '../config/levelConfig';
 import { useGameStore } from '../store/gameStore';
 import { StandingSanta } from './StandingSanta';
 
@@ -13,9 +13,12 @@ const EXIT_DURATION = 2.3;
  * sliding down (with fade to black), and later climbing back out to the sleigh.
  */
 export function RooftopChimneySequence() {
+  const currentLevelId = useGameStore((s) => s.currentLevelId);
   const deliveryState = useGameStore((s) => s.deliveryState);
   const landedHouseNumber = useGameStore((s) => s.landedHouseNumber);
   const activeGiftWrapColor = useGameStore((s) => s.activeGiftWrapColor);
+  const activeGiftRibbonColor = useGameStore((s) => s.activeGiftRibbonColor);
+  const activeGiftShape = useGameStore((s) => s.activeGiftShape);
 
   const santaRef = useRef<THREE.Group>(null);
   const walkPhaseRef = useRef(0);
@@ -35,14 +38,16 @@ export function RooftopChimneySequence() {
     walkAmpRef.current = 0;
   }, [deliveryState, landedHouseNumber]);
 
+  const level = getLevelConfig(currentLevelId);
   const house =
     landedHouseNumber !== null
-      ? LEVEL_CONFIG.houses.find((h) => h.houseNumber === landedHouseNumber)
+      ? level.houses.find((h) => h.houseNumber === landedHouseNumber)
       : undefined;
 
   useFrame((_, rawDelta) => {
     if (!house || !santaRef.current) return;
     const store = useGameStore.getState();
+    if (store.isPaused) return;
     const state = store.deliveryState;
     if (state !== 'enteringChimney' && state !== 'exitingChimney') return;
 
@@ -177,6 +182,8 @@ export function RooftopChimneySequence() {
         walkPhaseRef={walkPhaseRef}
         walkAmpRef={walkAmpRef}
         holdingGiftColor={deliveryState === 'enteringChimney' ? activeGiftWrapColor : null}
+        holdingGiftRibbonColor={activeGiftRibbonColor}
+        holdingGiftShape={activeGiftShape}
       />
     </group>
   );

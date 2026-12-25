@@ -17,6 +17,7 @@ export function GiftInventory() {
       const store = useGameStore.getState();
       if (
         store.phase !== 'playing' ||
+        store.isPaused ||
         store.flightState !== 'landed' ||
         store.deliveryState !== 'pickingGift'
       ) {
@@ -89,7 +90,7 @@ export function GiftInventory() {
                 <span className="gift-key-badge">{index + 1}</span>
 
                 <span
-                  className="gift-wrap-swatch"
+                  className={`gift-wrap-swatch gift-swatch-${gift.shape}`}
                   style={{ backgroundColor: gift.wrapColor }}
                   aria-hidden="true"
                 >

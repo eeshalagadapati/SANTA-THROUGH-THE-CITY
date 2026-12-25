@@ -3,9 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HAZARDS_CONFIG } from '../config/hazardsConfig';
 import {
+  getLevelConfig,
   getMinHouseClearanceY,
-  isInLandingZone,
-  LEVEL_CONFIG,
   type HousePlacement,
 } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
@@ -144,6 +143,7 @@ export function Sleigh() {
   const tempTangentRef = useRef(new THREE.Vector3());
 
   const phase = useGameStore((s) => s.phase);
+  const headlightOn = useGameStore((s) => s.headlightOn);
   const runId = useGameStore((s) => s.runId);
   const completeLevel = useGameStore((s) => s.completeLevel);
 
@@ -301,55 +301,9 @@ export function Sleigh() {
 
   // Keyboard input listeners (no React state updates per frame)
   useEffect(() => {
-    const startLandingSequence = (house: HousePlacement) => {
-      const { landing, movement } = LEVEL_CONFIG;
-      const p0 = new THREE.Vector3(
-        flightRef.position.x,
-        flightRef.position.y,
-        flightRef.position.z
-      );
-      const p3 = new THREE.Vector3(
-        house.x,
-        house.deckY + landing.runnerRestOffsetY,
-        house.landingZ
-      );
-      const distZ = Math.max(8, p0.z - p3.z);
-      const duration = THREE.MathUtils.clamp(
-        distZ / (movement.forwardSpeed * 0.65),
-        landing.minLandingDuration,
-        landing.maxLandingDuration
-      );
-      const p1 = new THREE.Vector3(
-        THREE.MathUtils.lerp(p0.x, p3.x, 0.35),
-        Math.max(p3.y + 1.4, p0.y - 0.35),
-        THREE.MathUtils.lerp(p0.z, p3.z, 0.38)
-      );
-      const p2 = new THREE.Vector3(
-        p3.x,
-        p3.y + 1.15,
-        THREE.MathUtils.lerp(p0.z, p3.z, 0.8)
-      );
-
-      const landingCurve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
-      transitionRef.current = {
-        curve: landingCurve,
-        curveLength: landingCurve.getLength(),
-        elapsed: 0,
-        duration,
-        houseNumber: house.houseNumber,
-      };
-      flightStateRef.current = 'landing';
-      approachHouseRef.current = null;
-      keysRef.current = {};
-
-      const store = useGameStore.getState();
-      store.setApproachHouseNumber(null);
-      store.setFlightState('landing');
-    };
-
     const startTakeoffSequence = () => {
-      const { landing, startPosition } = LEVEL_CONFIG;
       const store = useGameStore.getState();
+      const { landing, startPosition } = getLevelConfig(store.currentLevelId);
       const houseNumber = store.landedHouseNumber ?? 0;
 
       const p0 = new THREE.Vector3(
@@ -401,11 +355,36 @@ export function Sleigh() {
         e.preventDefault();
       }
 
+      if (e.code === 'Escape') {
+        if (e.repeat) return;
+        const store = useGameStore.getState();
+        if (store.phase === 'playing') {
+          store.togglePause();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyM') {
+        if (e.repeat) return;
+        useGameStore.getState().toggleMute();
+        return;
+      }
+
+      if (e.code === 'KeyL') {
+        if (e.repeat) return;
+        const store = useGameStore.getState();
+        if (store.phase === 'playing' && !store.isPaused) {
+          store.toggleHeadlight();
+        }
+        return;
+      }
+
       if (e.code === 'KeyC') {
         if (e.repeat) return;
         const store = useGameStore.getState();
         if (
           store.phase === 'playing' &&
+          !store.isPaused &&
           store.deliveryState !== 'enteringChimney' &&
           store.deliveryState !== 'insideRoom' &&
           store.deliveryState !== 'exitingChimney'
@@ -418,7 +397,7 @@ export function Sleigh() {
       if (e.code === 'KeyH') {
         if (e.repeat) return;
         const store = useGameStore.getState();
-        if (store.phase === 'playing' && flightStateRef.current === 'flying') {
+        if (store.phase === 'playing' && !store.isPaused && flightStateRef.current === 'flying') {
           store.triggerHonk();
         }
         return;
@@ -429,6 +408,7 @@ export function Sleigh() {
         const store = useGameStore.getState();
         if (
           store.phase === 'playing' &&
+          !store.isPaused &&
           flightStateRef.current === 'landed' &&
           store.deliveryState === 'readyToEnter'
         ) {
@@ -438,29 +418,24 @@ export function Sleigh() {
       }
 
       if (e.code === 'Space') {
-        // Ignore held/repeated SPACE presses and ignore SPACE during transitions
-        if (e.repeat) return;
-        const store = useGameStore.getState();
-        if (store.phase !== 'playing') return;
-
-        if (flightStateRef.current === 'flying') {
-          const targetHouse = LEVEL_CONFIG.houses[store.targetHouseIndex];
-          if (
-            targetHouse &&
-            !store.lostHouseNumbers.includes(targetHouse.houseNumber) &&
-            isInLandingZone(flightRef.position.x, flightRef.position.z, targetHouse)
-          ) {
-            startLandingSequence(targetHouse);
-          }
-        } else if (flightStateRef.current === 'landed') {
-          if (store.deliveryState === 'readyToTakeOff' && store.canTakeOff) {
-            startTakeoffSequence();
-          }
-        }
+        e.preventDefault();
         return;
       }
 
       keysRef.current[e.code] = true;
+    };
+
+    const handleTakeoffRequest = () => {
+      const store = useGameStore.getState();
+      if (
+        store.phase === 'playing' &&
+        !store.isPaused &&
+        flightStateRef.current === 'landed' &&
+        store.canTakeOff &&
+        (store.deliveryState === 'readyToTakeOff' || store.deliveryState === 'noGift')
+      ) {
+        startTakeoffSequence();
+      }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -470,11 +445,13 @@ export function Sleigh() {
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     window.addEventListener('blur', clearKeys);
+    window.addEventListener('santa-takeoff-request', handleTakeoffRequest);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', clearKeys);
+      window.removeEventListener('santa-takeoff-request', handleTakeoffRequest);
     };
   }, []);
 
@@ -504,11 +481,15 @@ export function Sleigh() {
   }, [runId]);
 
   useFrame((_, rawDelta) => {
+    const storeTop = useGameStore.getState();
+    if (storeTop.isPaused) return;
+
     const delta = Math.min(rawDelta, 0.05);
     const group = groupRef.current;
     if (!group) return;
 
-    const { bounds, movement, landing, startPosition, finishZ, totalDistance } = LEVEL_CONFIG;
+    const level = getLevelConfig(storeTop.currentLevelId);
+    const { bounds, movement, landing, startPosition, finishZ, totalDistance } = level;
     flightRef.elapsed += delta;
 
     if (phase === 'menu') {
@@ -541,18 +522,56 @@ export function Sleigh() {
         const inputX = right - left;
         const inputY = up - down;
 
+        // Find any house whose wide landing zone the sleigh is currently approaching or over.
+        // Santa can land at EVERY house (even delivered or lost-gift houses).
+        let activeLandingHouse: HousePlacement | null = null;
+        for (let i = 0; i < level.houses.length; i++) {
+          const h = level.houses[i];
+          const inX = Math.abs(flightRef.position.x - h.x) <= landing.zoneHalfWidth;
+          const inZ =
+            flightRef.position.z <= h.z + h.depth * 0.5 + landing.zoneStartAheadZ &&
+            flightRef.position.z >= h.z - h.depth * 0.5 - 2.0;
+          if (inX && inZ) {
+            activeLandingHouse = h;
+            break;
+          }
+        }
+
+        const isManuallyDescending = activeLandingHouse !== null && down === 1 && up === 0;
+        const deckRestY = activeLandingHouse
+          ? activeLandingHouse.deckY + landing.runnerRestOffsetY
+          : bounds.minY;
+        const heightAboveDeck = activeLandingHouse
+          ? Math.max(0, flightRef.position.y - deckRestY)
+          : 99;
+
         const targetVx = inputX * movement.maxLateralSpeed;
-        const targetVy = inputY * movement.maxVerticalSpeed;
+        const targetVy = isManuallyDescending
+          ? -Math.min(movement.maxVerticalSpeed * 0.72, 2.2 + heightAboveDeck * 0.85)
+          : inputY * movement.maxVerticalSpeed;
+
+        // Ease forward speed smoothly down to stop as Santa descends onto the roof deck.
+        // Releasing S immediately stops descent and accelerates forward again.
+        let targetVz = movement.forwardSpeed;
+        if (isManuallyDescending && activeLandingHouse) {
+          const overDeck =
+            flightRef.position.z <= activeLandingHouse.z + activeLandingHouse.depth * 0.5 + 3.0;
+          const factor = overDeck
+            ? THREE.MathUtils.clamp(heightAboveDeck / 5.2, 0.0, 1.0)
+            : THREE.MathUtils.clamp(heightAboveDeck / 4.4, 0.42, 1.0);
+          targetVz = movement.forwardSpeed * factor;
+        }
+
         const rateX = inputX !== 0 ? movement.acceleration : movement.damping;
-        const rateY = inputY !== 0 ? movement.acceleration : movement.damping;
+        const rateY = inputY !== 0 ? movement.acceleration : movement.damping * 1.65;
 
         const blendX = 1 - Math.exp(-rateX * delta);
         const blendY = 1 - Math.exp(-rateY * delta);
-        const blendZ = 1 - Math.exp(-4.0 * delta);
+        const blendZ = 1 - Math.exp(-4.2 * delta);
 
         flightRef.velocity.x += (targetVx - flightRef.velocity.x) * blendX;
         flightRef.velocity.y += (targetVy - flightRef.velocity.y) * blendY;
-        flightRef.velocity.z += (movement.forwardSpeed - flightRef.velocity.z) * blendZ;
+        flightRef.velocity.z += (targetVz - flightRef.velocity.z) * blendZ;
 
         flightRef.position.x += flightRef.velocity.x * delta;
         flightRef.position.y += flightRef.velocity.y * delta;
@@ -567,8 +586,10 @@ export function Sleigh() {
           if (flightRef.velocity.x > 0) flightRef.velocity.x = 0;
         }
 
-        // Clamp vertically so sleigh cannot descend onto roofs outside landing sequence
-        const minSafeY = getMinHouseClearanceY(flightRef.position.x, flightRef.position.z);
+        // Prevent clipping through roofs: allow lowering to deckRestY ONLY when descending over a deck
+        const minSafeY = activeLandingHouse && (isManuallyDescending || flightRef.position.y < activeLandingHouse.deckY + activeLandingHouse.chimneyHeight + level.clearance.roofMargin)
+          ? deckRestY
+          : getMinHouseClearanceY(flightRef.position.x, flightRef.position.z, level);
         if (flightRef.position.y < minSafeY) {
           flightRef.position.y = minSafeY;
           if (flightRef.velocity.y < 0) flightRef.velocity.y = 0;
@@ -577,48 +598,82 @@ export function Sleigh() {
           if (flightRef.velocity.y > 0) flightRef.velocity.y = 0;
         }
 
-        // Smooth bank/pitch/yaw tilt proportional to velocity
-        const normX = flightRef.velocity.x / movement.maxLateralSpeed;
-        const normY = flightRef.velocity.y / movement.maxVerticalSpeed;
-        const targetRoll = -normX * movement.maxRoll;
-        const targetPitch = normY * movement.maxPitch;
-        const targetYaw = -normX * movement.maxYaw;
-        const tiltBlend = 1 - Math.exp(-movement.tiltSmoothing * delta);
-
-        flightRef.rotation.x += (targetPitch - flightRef.rotation.x) * tiltBlend;
-        flightRef.rotation.y += (targetYaw - flightRef.rotation.y) * tiltBlend;
-        flightRef.rotation.z += (targetRoll - flightRef.rotation.z) * tiltBlend;
-
-        gallopPhaseRef.current += delta * 8.2;
-        gallopBlendRef.current += (1 - gallopBlendRef.current) * (1 - Math.exp(-6.0 * delta));
-
-        // Skip any houses whose gifts were lost so they are never targeted
-        if (store.lostHouseNumbers.length > 0) {
-          store.skipLostTargetHouses();
-        }
-
-        // Check approach landing zone and missed stop for current target house
-        const updatedStore = useGameStore.getState();
-        const targetHouse = LEVEL_CONFIG.houses[updatedStore.targetHouseIndex];
-        if (targetHouse && !updatedStore.lostHouseNumbers.includes(targetHouse.houseNumber)) {
-          const inZone = isInLandingZone(
+        // Complete manual touchdown when runners kiss the flat roof deck while holding S
+        if (
+          isManuallyDescending &&
+          activeLandingHouse &&
+          flightRef.position.y <= deckRestY + 0.14 &&
+          flightRef.position.z <= activeLandingHouse.z + activeLandingHouse.depth * 0.5 + 3.5 &&
+          flightRef.position.z >= activeLandingHouse.z - activeLandingHouse.depth * 0.5 - 2.0
+        ) {
+          flightRef.position.x = THREE.MathUtils.clamp(
             flightRef.position.x,
-            flightRef.position.z,
-            targetHouse
+            activeLandingHouse.x - 1.8,
+            activeLandingHouse.x + 1.8
           );
-          const nextApproach = inZone ? targetHouse.houseNumber : null;
+          flightRef.position.y = deckRestY;
+          flightRef.position.z = THREE.MathUtils.clamp(
+            flightRef.position.z,
+            activeLandingHouse.z - 1.2,
+            activeLandingHouse.z + 3.6
+          );
+          flightRef.velocity.x = 0;
+          flightRef.velocity.y = 0;
+          flightRef.velocity.z = 0;
+          flightRef.rotation.x = 0;
+          flightRef.rotation.y = 0;
+          flightRef.rotation.z = 0;
+          gallopBlendRef.current = 0;
+          approachHouseRef.current = null;
+          flightStateRef.current = 'landed';
+          store.enterLanded(activeLandingHouse.houseNumber);
+        } else {
+          // Smooth bank/pitch/yaw tilt proportional to velocity
+          const normX = flightRef.velocity.x / movement.maxLateralSpeed;
+          const normY = flightRef.velocity.y / movement.maxVerticalSpeed;
+          const targetRoll = -normX * movement.maxRoll;
+          const targetPitch = normY * movement.maxPitch;
+          const targetYaw = -normX * movement.maxYaw;
+          const tiltBlend = 1 - Math.exp(-movement.tiltSmoothing * delta);
+
+          flightRef.rotation.x += (targetPitch - flightRef.rotation.x) * tiltBlend;
+          flightRef.rotation.y += (targetYaw - flightRef.rotation.y) * tiltBlend;
+          flightRef.rotation.z += (targetRoll - flightRef.rotation.z) * tiltBlend;
+
+          const speedRatio = THREE.MathUtils.clamp(
+            flightRef.velocity.z / movement.forwardSpeed,
+            0.15,
+            1
+          );
+          gallopPhaseRef.current += delta * 8.2 * speedRatio;
+          gallopBlendRef.current +=
+            (speedRatio - gallopBlendRef.current) * (1 - Math.exp(-6.0 * delta));
+
+          // Skip lost houses only for HUD target/missed logic (still landable manually)
+          if (store.lostHouseNumbers.length > 0) {
+            store.skipLostTargetHouses();
+          }
+
+          const updatedStore = useGameStore.getState();
+          const hiddenBySnow =
+            updatedStore.snowState === 'active' && !updatedStore.headlightOn;
+          const nextApproach =
+            activeLandingHouse && !hiddenBySnow ? activeLandingHouse.houseNumber : null;
           if (nextApproach !== approachHouseRef.current) {
             approachHouseRef.current = nextApproach;
             store.setApproachHouseNumber(nextApproach);
           }
 
-          if (flightRef.position.z < targetHouse.z + landing.missPassOffsetZ) {
+          const targetHouse = level.houses[updatedStore.targetHouseIndex];
+          if (
+            targetHouse &&
+            !updatedStore.lostHouseNumbers.includes(targetHouse.houseNumber) &&
+            !updatedStore.deliveredHouseNumbers.includes(targetHouse.houseNumber) &&
+            flightRef.position.z < targetHouse.z - targetHouse.depth * 0.5 - 2.0
+          ) {
             approachHouseRef.current = null;
             store.markHouseMissed(targetHouse.houseNumber);
           }
-        } else if (approachHouseRef.current !== null) {
-          approachHouseRef.current = null;
-          store.setApproachHouseNumber(null);
         }
       } else if (state === 'landing') {
         const trans = transitionRef.current;
@@ -683,6 +738,46 @@ export function Sleigh() {
         flightRef.rotation.y = 0;
         flightRef.rotation.z = 0;
         gallopBlendRef.current = 0;
+
+        // Holding W (or ArrowUp) while landed takes off smoothly (even during heavy snow!)
+        const keys = keysRef.current;
+        const holdingUp = keys.KeyW || keys.ArrowUp;
+        if (
+          holdingUp &&
+          store.canTakeOff &&
+          (store.deliveryState === 'readyToTakeOff' || store.deliveryState === 'noGift')
+        ) {
+          const p0 = new THREE.Vector3(
+            flightRef.position.x,
+            flightRef.position.y,
+            flightRef.position.z
+          );
+          const p3 = new THREE.Vector3(
+            p0.x,
+            startPosition.y,
+            p0.z - landing.takeoffDistanceZ
+          );
+          const p1 = new THREE.Vector3(
+            p0.x,
+            p0.y + 0.6,
+            p0.z - landing.takeoffDistanceZ * 0.28
+          );
+          const p2 = new THREE.Vector3(
+            p0.x,
+            startPosition.y - 0.4,
+            p0.z - landing.takeoffDistanceZ * 0.72
+          );
+          const takeoffCurve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
+          transitionRef.current = {
+            curve: takeoffCurve,
+            curveLength: takeoffCurve.getLength(),
+            elapsed: 0,
+            duration: landing.takeoffDuration,
+            houseNumber: store.landedHouseNumber ?? 0,
+          };
+          flightStateRef.current = 'takingOff';
+          store.beginTakeoff();
+        }
       } else if (state === 'takingOff') {
         const trans = transitionRef.current;
         if (trans) {
@@ -969,6 +1064,42 @@ export function Sleigh() {
           distance={6.5}
           decay={2}
         />
+
+        {/* Headlight beam (toggled with L) to cut through heavy snowstorm fog */}
+        {headlightOn && (
+          <group position={[0, 0.72, -1.52]} name="sleigh-headlight">
+            {/* Glowing brass front lamp bulb */}
+            <mesh>
+              <sphereGeometry args={[0.16, 12, 12]} />
+              <meshStandardMaterial
+                color="#fff6cc"
+                emissive="#ffe080"
+                emissiveIntensity={2.8}
+                toneMapped={false}
+              />
+            </mesh>
+            {/* Soft volumetric beam cone pointing forward & slightly downward */}
+            <mesh position={[0, -1.8, -12.5]} rotation={[Math.PI * 0.44, 0, 0]}>
+              <coneGeometry args={[7.2, 26, 20, 1, true]} />
+              <meshBasicMaterial
+                color="#ffe8a6"
+                transparent
+                opacity={0.14}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+            {/* Warm forward fill light illuminating the next snowy rooftop */}
+            <pointLight
+              position={[0, -2.5, -18]}
+              color="#ffe5a3"
+              intensity={65}
+              distance={55}
+              decay={1.5}
+            />
+          </group>
+        )}
       </group>
 
       {/* === STYLISED SANTA === */}

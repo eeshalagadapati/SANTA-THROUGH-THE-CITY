@@ -1,18 +1,32 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
-import { LEVEL_CONFIG } from '../config/levelConfig';
+import {
+  applyRandomHouseNumberSet,
+  getLevelConfig,
+  setActiveLevelId,
+  type GiftShape,
+  type LevelId,
+} from '../config/levelConfig';
 import { HAZARDS_CONFIG } from '../config/hazardsConfig';
-import { REWARDS_CONFIG } from '../config/rewardsConfig';
-import { playBellChime } from '../audio/soundEffects';
+import { calculateStarRating, REWARDS_CONFIG } from '../config/rewardsConfig';
+import {
+  playBellChime,
+  playGiftPlacedSfx,
+  playHoHoHo,
+  playLandSfx,
+  setAudioMuted,
+  startJingleBells,
+} from '../audio/soundEffects';
 import { flightRef, resetFlightState } from '../state/flightRef';
 
 export type GamePhase = 'menu' | 'playing' | 'complete';
 export type FlightState = 'flying' | 'landing' | 'landed' | 'takingOff';
 export type DeliveryFeedback = 'idle' | 'correct' | 'wrong';
 export type CameraMode = 'thirdPerson' | 'firstPerson';
+export type SnowState = 'clear' | 'warning' | 'active';
 export type DeliveryState =
   | 'none'
   | 'pickingGift'
+  | 'noGift'
   | 'readyToEnter'
   | 'enteringChimney'
   | 'insideRoom'
@@ -25,6 +39,8 @@ export interface GiftItem {
   residentName: string;
   houseNumber: number;
   wrapColor: string;
+  ribbonColor: string;
+  shape: GiftShape;
 }
 
 export interface MissedNotice {
@@ -40,6 +56,8 @@ export interface RewardPopup {
 
 export interface BirdWarning {
   side: -1 | 1;
+  label: string;
+  speedTier: 'slow' | 'medium' | 'fast';
 }
 
 export interface HazardNotice {
@@ -48,56 +66,30 @@ export interface HazardNotice {
   text: string;
 }
 
-interface PersistedProgress {
-  totalCoins: number;
-  bestScore: number;
+// Clear any old saved progress key from previous versions so every visit starts fresh
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem(REWARDS_CONFIG.storageKey);
+  } catch {
+    // Ignore storage access errors (e.g. restricted / private browsing contexts)
+  }
 }
-
-function sanitizeNonNegInt(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
-  return Math.floor(value);
-}
-
-/**
- * Safe localStorage wrapper that swallows storage errors and discards broken JSON
- * so empty or corrupted saved data always falls back cleanly to defaults.
- */
-const safeStorage: StateStorage = {
-  getItem: (name: string): string | null => {
-    try {
-      const raw = window.localStorage.getItem(name);
-      if (!raw) return null;
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== 'object' || parsed === null) return null;
-      return raw;
-    } catch {
-      return null;
-    }
-  },
-  setItem: (name: string, value: string): void => {
-    try {
-      window.localStorage.setItem(name, value);
-    } catch {
-      // Ignore quota / privacy mode storage errors
-    }
-  },
-  removeItem: (name: string): void => {
-    try {
-      window.localStorage.removeItem(name);
-    } catch {
-      // Ignore storage errors
-    }
-  },
-};
 
 interface GameStore {
   phase: GamePhase;
+  currentLevelId: LevelId;
+  unlockedLevel: LevelId;
+  levelBestStars: Record<LevelId, number>;
+  isPaused: boolean;
+  isMuted: boolean;
+  headlightOn: boolean;
+  snowState: SnowState;
+
   flightState: FlightState;
   deliveryState: DeliveryState;
   cameraMode: CameraMode;
   runId: number;
   levelSeed: number;
-  roomDebugReroll: number;
   targetHouseIndex: number;
   approachHouseNumber: number | null;
   landedHouseNumber: number | null;
@@ -113,11 +105,12 @@ interface GameStore {
   canTakeOff: boolean;
 
   activeGiftWrapColor: string | null;
+  activeGiftRibbonColor: string | null;
+  activeGiftShape: GiftShape;
   giftPlacedInRoom: boolean;
   roomPrompt: RoomPrompt;
   isScreenFaded: boolean;
 
-  // Phase 6: Scores and coins
   levelScore: number;
   levelCoins: number;
   totalCoins: number;
@@ -126,21 +119,24 @@ interface GameStore {
   perfectBonusAwarded: boolean;
   rewardPopup: RewardPopup | null;
 
-  // Phase 7: Birds & honking hazards
   lostHouseNumbers: number[];
   birdWarning: BirdWarning | null;
   honkEventId: number;
   honkCooldownActive: boolean;
   hohohoNoticeId: number | null;
   hazardNotice: HazardNotice | null;
-  showCatchDebug: boolean;
 
-  startGame: () => void;
+  startGame: (levelId?: LevelId) => void;
+  goToMenu: () => void;
+  goToNextLevel: () => void;
   completeLevel: () => void;
   replayGame: () => void;
+  togglePause: () => void;
+  setPaused: (paused: boolean) => void;
+  toggleMute: () => void;
+  toggleHeadlight: () => void;
+  setSnowState: (snowState: SnowState) => void;
   toggleCameraMode: () => void;
-  toggleCatchDebug: () => void;
-  rerollCurrentRoom: () => void;
 
   setFlightState: (flightState: FlightState) => void;
   setApproachHouseNumber: (houseNumber: number | null) => void;
@@ -190,15 +186,17 @@ function clearPendingTimers(): void {
   pendingTimers = [];
 }
 
-function buildShuffledGifts(): GiftItem[] {
-  const list: GiftItem[] = LEVEL_CONFIG.houses.map((house) => ({
-    id: `gift-house-${house.houseNumber}`,
+function buildShuffledGifts(levelId: LevelId): GiftItem[] {
+  const level = getLevelConfig(levelId);
+  const list: GiftItem[] = level.houses.map((house) => ({
+    id: `l${levelId}-gift-house-${house.houseNumber}`,
     residentName: house.residentName,
     houseNumber: house.houseNumber,
     wrapColor: house.giftWrapColor,
+    ribbonColor: house.giftRibbonColor,
+    shape: house.giftShape,
   }));
 
-  // Fisher-Yates shuffle
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
@@ -211,16 +209,18 @@ function generateLevelSeed(): number {
   return Math.floor(Math.random() * 1_000_000_000) + 1;
 }
 
-function createInitialRunState() {
+function createInitialRunState(levelId: LevelId) {
   return {
+    isPaused: false,
+    headlightOn: false,
+    snowState: 'clear' as SnowState,
     flightState: 'flying' as FlightState,
     deliveryState: 'none' as DeliveryState,
-    roomDebugReroll: 0,
     targetHouseIndex: 0,
     approachHouseNumber: null as number | null,
     landedHouseNumber: null as number | null,
     missedNotice: null as MissedNotice | null,
-    gifts: buildShuffledGifts(),
+    gifts: buildShuffledGifts(levelId),
     deliveredHouseNumbers: [] as number[],
     rewardedHouseNumbers: [] as number[],
     correctGiftId: null as string | null,
@@ -229,6 +229,8 @@ function createInitialRunState() {
     deliveryFeedback: 'idle' as DeliveryFeedback,
     canTakeOff: false,
     activeGiftWrapColor: null as string | null,
+    activeGiftRibbonColor: null as string | null,
+    activeGiftShape: 'cube' as GiftShape,
     giftPlacedInRoom: false,
     roomPrompt: null as RoomPrompt,
     isScreenFaded: false,
@@ -246,57 +248,100 @@ function createInitialRunState() {
   };
 }
 
-export const useGameStore = create<GameStore>()(
-  persist(
-    (set, get) => ({
+export const useGameStore = create<GameStore>()((set, get) => ({
       phase: 'menu',
+      currentLevelId: 1,
+      unlockedLevel: 1,
+      levelBestStars: { 1: 0, 2: 0, 3: 0 },
+      isMuted: false,
       cameraMode: 'thirdPerson',
-      showCatchDebug: false,
       runId: 0,
       levelSeed: generateLevelSeed(),
       totalCoins: 0,
       bestScore: 0,
-      ...createInitialRunState(),
+      ...createInitialRunState(1),
 
       toggleCameraMode: () =>
         set((state) => ({
           cameraMode: state.cameraMode === 'thirdPerson' ? 'firstPerson' : 'thirdPerson',
         })),
 
-      toggleCatchDebug: () =>
-        set((state) => ({
-          showCatchDebug: !state.showCatchDebug,
-        })),
-
-      rerollCurrentRoom: () =>
+      togglePause: () =>
         set((state) => {
-          if (state.phase !== 'playing' || state.deliveryState !== 'insideRoom') return state;
-          return {
-            roomDebugReroll: state.roomDebugReroll + 1,
-            roomPrompt: null,
-          };
+          if (state.phase !== 'playing') return state;
+          return { isPaused: !state.isPaused };
         }),
 
-      startGame: () => {
+      setPaused: (paused) => set({ isPaused: paused }),
+
+      toggleMute: () =>
+        set((state) => {
+          const next = !state.isMuted;
+          setAudioMuted(next);
+          return { isMuted: next };
+        }),
+
+      toggleHeadlight: () =>
+        set((state) => {
+          const next = !state.headlightOn;
+          flightRef.headlightOn = next;
+          return { headlightOn: next };
+        }),
+
+      setSnowState: (snowState) =>
+        set((state) => {
+          if (state.snowState === snowState) return state;
+          return { snowState };
+        }),
+
+      startGame: (requestedLevelId) => {
+        clearPendingTimers();
+        const curr = get();
+        const targetId: LevelId = requestedLevelId ?? curr.currentLevelId;
+        const safeId: LevelId = targetId <= curr.unlockedLevel ? targetId : 1;
+        setActiveLevelId(safeId);
+        applyRandomHouseNumberSet(safeId);
+        resetFlightState();
+        startJingleBells();
+        set((state) => ({
+          phase: 'playing',
+          currentLevelId: safeId,
+          runId: state.runId + 1,
+          levelSeed: generateLevelSeed(),
+          ...createInitialRunState(safeId),
+        }));
+      },
+
+      goToMenu: () => {
         clearPendingTimers();
         resetFlightState();
         set((state) => ({
-          phase: 'playing',
+          phase: 'menu',
           runId: state.runId + 1,
-          levelSeed: generateLevelSeed(),
-          ...createInitialRunState(),
+          ...createInitialRunState(state.currentLevelId),
         }));
+      },
+
+      goToNextLevel: () => {
+        const curr = get();
+        const nextId = Math.min(3, curr.currentLevelId + 1) as LevelId;
+        if (nextId <= curr.unlockedLevel) {
+          curr.startGame(nextId);
+        }
       },
 
       completeLevel: () => {
         clearPendingTimers();
         flightRef.isSantaOnSleigh = true;
+        flightRef.activeHazardType = 'none';
+        flightRef.snowIntensity = 0;
+
         set((state) => {
           if (state.phase !== 'playing') return state;
+          const level = getLevelConfig(state.currentLevelId);
 
           const allDelivered =
-            state.deliveredHouseNumbers.length >= LEVEL_CONFIG.houseCount &&
-            LEVEL_CONFIG.houseCount > 0;
+            state.deliveredHouseNumbers.length >= level.houseCount && level.houseCount > 0;
           const awardPerfect = allDelivered && !state.perfectBonusAwarded;
 
           const bonusScore = awardPerfect ? REWARDS_CONFIG.perfectBonusScore : 0;
@@ -308,8 +353,23 @@ export const useGameStore = create<GameStore>()(
           const isNewBest = finalLevelScore > state.bestScore;
           const nextBestScore = isNewBest ? finalLevelScore : state.bestScore;
 
+          const stars = calculateStarRating(state.deliveredHouseNumbers.length, level.houseCount);
+          const nextLevelStars = {
+            ...state.levelBestStars,
+            [state.currentLevelId]: Math.max(
+              state.levelBestStars[state.currentLevelId] ?? 0,
+              stars
+            ),
+          };
+          const nextUnlocked =
+            stars >= 1 && state.currentLevelId < 3
+              ? (Math.max(state.unlockedLevel, state.currentLevelId + 1) as LevelId)
+              : state.unlockedLevel;
+
           return {
             phase: 'complete',
+            isPaused: false,
+            snowState: 'clear',
             deliveryState: 'none',
             approachHouseNumber: null,
             landedHouseNumber: null,
@@ -325,6 +385,8 @@ export const useGameStore = create<GameStore>()(
             bestScore: nextBestScore,
             isNewBest,
             perfectBonusAwarded: state.perfectBonusAwarded || awardPerfect,
+            unlockedLevel: nextUnlocked,
+            levelBestStars: nextLevelStars,
             birdWarning: null,
             honkCooldownActive: false,
             hohohoNoticeId: null,
@@ -335,13 +397,15 @@ export const useGameStore = create<GameStore>()(
 
       replayGame: () => {
         clearPendingTimers();
+        const levelId = get().currentLevelId;
+        setActiveLevelId(levelId);
+        applyRandomHouseNumberSet(levelId);
         resetFlightState();
-        // Reset level score & delivery progress while preserving totalCoins and bestScore
         set((state) => ({
           phase: 'playing',
           runId: state.runId + 1,
           levelSeed: generateLevelSeed(),
-          ...createInitialRunState(),
+          ...createInitialRunState(levelId),
         }));
       },
 
@@ -357,25 +421,29 @@ export const useGameStore = create<GameStore>()(
           return { approachHouseNumber: houseNumber };
         }),
 
-      enterLanded: (houseNumber) =>
+      enterLanded: (houseNumber) => {
+        playLandSfx();
+        const state = get();
+        const hasGiftForHouse = state.gifts.some((g) => g.houseNumber === houseNumber);
         set({
           flightState: 'landed',
-          deliveryState: 'pickingGift',
-          roomDebugReroll: 0,
+          deliveryState: hasGiftForHouse ? 'pickingGift' : 'noGift',
           approachHouseNumber: null,
           landedHouseNumber: houseNumber,
           correctGiftId: null,
           wrongGiftId: null,
           deliveryFeedback: 'idle',
-          canTakeOff: false,
+          canTakeOff: !hasGiftForHouse,
           giftPlacedInRoom: false,
           roomPrompt: null,
-        }),
+        });
+      },
 
       selectGift: (giftId) => {
         const state = get();
         if (
           state.phase !== 'playing' ||
+          state.isPaused ||
           state.flightState !== 'landed' ||
           state.deliveryState !== 'pickingGift' ||
           state.landedHouseNumber === null ||
@@ -393,6 +461,8 @@ export const useGameStore = create<GameStore>()(
             wrongGiftId: null,
             deliveryFeedback: 'correct',
             activeGiftWrapColor: gift.wrapColor,
+            activeGiftRibbonColor: gift.ribbonColor,
+            activeGiftShape: gift.shape,
             canTakeOff: false,
           });
 
@@ -426,6 +496,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         if (
           state.phase !== 'playing' ||
+          state.isPaused ||
           state.flightState !== 'landed' ||
           state.deliveryState !== 'readyToEnter'
         ) {
@@ -458,6 +529,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         if (
           state.phase !== 'playing' ||
+          state.isPaused ||
           state.deliveryState !== 'insideRoom' ||
           state.giftPlacedInRoom ||
           state.landedHouseNumber === null
@@ -483,6 +555,7 @@ export const useGameStore = create<GameStore>()(
         rewardPopupCounter += 1;
         const scoreGain = REWARDS_CONFIG.deliveryScore;
         const coinGain = REWARDS_CONFIG.deliveryCoins;
+        playGiftPlacedSfx();
 
         set({
           giftPlacedInRoom: true,
@@ -504,6 +577,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         if (
           state.phase !== 'playing' ||
+          state.isPaused ||
           state.deliveryState !== 'insideRoom' ||
           !state.giftPlacedInRoom
         ) {
@@ -532,6 +606,7 @@ export const useGameStore = create<GameStore>()(
           deliveryState: 'readyToTakeOff',
           canTakeOff: true,
           activeGiftWrapColor: null,
+          activeGiftRibbonColor: null,
           roomPrompt: null,
         });
       },
@@ -561,6 +636,7 @@ export const useGameStore = create<GameStore>()(
           deliveryFeedback: 'idle',
           canTakeOff: false,
           activeGiftWrapColor: null,
+          activeGiftRibbonColor: null,
           giftPlacedInRoom: false,
           roomPrompt: null,
           isScreenFaded: false,
@@ -597,7 +673,12 @@ export const useGameStore = create<GameStore>()(
       setBirdWarning: (warning) =>
         set((state) => {
           if (state.birdWarning === null && warning === null) return state;
-          if (state.birdWarning && warning && state.birdWarning.side === warning.side) {
+          if (
+            state.birdWarning &&
+            warning &&
+            state.birdWarning.side === warning.side &&
+            state.birdWarning.label === warning.label
+          ) {
             return state;
           }
           return { birdWarning: warning };
@@ -607,6 +688,7 @@ export const useGameStore = create<GameStore>()(
         const state = get();
         if (
           state.phase !== 'playing' ||
+          state.isPaused ||
           state.flightState !== 'flying' ||
           state.honkCooldownActive
         ) {
@@ -614,6 +696,7 @@ export const useGameStore = create<GameStore>()(
         }
 
         playBellChime();
+        playHoHoHo();
         honkCounter += 1;
         const noticeId = honkCounter;
 
@@ -625,7 +708,7 @@ export const useGameStore = create<GameStore>()(
 
         scheduleTimer(() => {
           set((curr) => (curr.hohohoNoticeId === noticeId ? { hohohoNoticeId: null } : curr));
-        }, 1100);
+        }, 1150);
 
         scheduleTimer(() => {
           set({ honkCooldownActive: false });
@@ -663,15 +746,15 @@ export const useGameStore = create<GameStore>()(
       markDroppedGiftLost: (giftId, houseNumber) => {
         hazardNoticeCounter += 1;
         set((state) => {
+          const level = getLevelConfig(state.currentLevelId);
           const lost = state.lostHouseNumbers.includes(houseNumber)
             ? state.lostHouseNumbers
             : [...state.lostHouseNumbers, houseNumber];
 
-          // Advance targetHouseIndex past any lost house so it is skipped as a delivery target
           let nextTarget = state.targetHouseIndex;
           while (
-            nextTarget < LEVEL_CONFIG.houses.length &&
-            lost.includes(LEVEL_CONFIG.houses[nextTarget].houseNumber)
+            nextTarget < level.houses.length &&
+            lost.includes(level.houses[nextTarget].houseNumber)
           ) {
             nextTarget += 1;
           }
@@ -695,10 +778,11 @@ export const useGameStore = create<GameStore>()(
 
       skipLostTargetHouses: () =>
         set((state) => {
+          const level = getLevelConfig(state.currentLevelId);
           let nextTarget = state.targetHouseIndex;
           while (
-            nextTarget < LEVEL_CONFIG.houses.length &&
-            state.lostHouseNumbers.includes(LEVEL_CONFIG.houses[nextTarget].houseNumber)
+            nextTarget < level.houses.length &&
+            state.lostHouseNumbers.includes(level.houses[nextTarget].houseNumber)
           ) {
             nextTarget += 1;
           }
@@ -711,25 +795,4 @@ export const useGameStore = create<GameStore>()(
           if (!state.hazardNotice || state.hazardNotice.id !== id) return state;
           return { hazardNotice: null };
         }),
-    }),
-    {
-      name: REWARDS_CONFIG.storageKey,
-      storage: createJSONStorage<PersistedProgress>(() => safeStorage),
-      partialize: (state): PersistedProgress => ({
-        totalCoins: sanitizeNonNegInt(state.totalCoins),
-        bestScore: sanitizeNonNegInt(state.bestScore),
-      }),
-      merge: (persistedState, currentState) => {
-        if (typeof persistedState !== 'object' || persistedState === null) {
-          return currentState;
-        }
-        const candidate = persistedState as Partial<PersistedProgress>;
-        return {
-          ...currentState,
-          totalCoins: sanitizeNonNegInt(candidate.totalCoins),
-          bestScore: sanitizeNonNegInt(candidate.bestScore),
-        };
-      },
-    }
-  )
-);
+}));

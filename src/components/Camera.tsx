@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HAZARDS_CONFIG } from '../config/hazardsConfig';
-import { LEVEL_CONFIG } from '../config/levelConfig';
+import { getLevelConfig } from '../config/levelConfig';
 import { ROOM_LAYOUT } from '../config/roomConfig';
 import { flightRef } from '../state/flightRef';
 import { useGameStore } from '../store/gameStore';
@@ -47,7 +47,7 @@ export function Camera() {
       return;
     }
 
-    const { startPosition, camera: camCfg } = LEVEL_CONFIG;
+    const { startPosition, camera: camCfg } = getLevelConfig(useGameStore.getState().currentLevelId);
     const mode = useGameStore.getState().cameraMode;
     const isNewRun = lastRunIdRef.current !== runId;
 
@@ -108,10 +108,11 @@ export function Camera() {
   }, [camera, runId, phase, deliveryState]);
 
   useFrame((_, rawDelta) => {
-    const delta = Math.min(rawDelta, 0.05);
-    const { camera: camCfg } = LEVEL_CONFIG;
-    const { position, velocity, rotation, elapsed } = flightRef;
     const store = useGameStore.getState();
+    if (store.isPaused) return;
+    const delta = Math.min(rawDelta, 0.05);
+    const { camera: camCfg } = getLevelConfig(store.currentLevelId);
+    const { position, velocity, rotation, elapsed } = flightRef;
     const cameraMode = store.cameraMode;
     const dState = store.deliveryState;
 

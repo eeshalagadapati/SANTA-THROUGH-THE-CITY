@@ -1,4 +1,6 @@
-import { LEVEL_CONFIG } from '../config/levelConfig';
+import { getLevelConfig } from '../config/levelConfig';
+
+export type ActiveHazardType = 'none' | 'bird' | 'snow';
 
 export interface FlightTelemetry {
   position: { x: number; y: number; z: number };
@@ -12,14 +14,19 @@ export interface FlightTelemetry {
   isSantaOnSleigh: boolean;
   /** Remaining sleigh/camera shake time (seconds) after a bird hit. */
   shakeTimer: number;
+  /** Shared mutex ensuring birds and heavy snowstorms never overlap. */
+  activeHazardType: ActiveHazardType;
+  /** Smoothly ramped snow intensity (0..1) for fog & particle fade. */
+  snowIntensity: number;
+  /** Mirror of headlight toggle for smooth fog/beam reads inside useFrame. */
+  headlightOn: boolean;
 }
 
 /**
  * Mutable shared flight state updated in useFrame without triggering React re-renders.
- * Read by Camera, Santa (head visibility), and the HUD progress bar ref loop.
  */
 export const flightRef: FlightTelemetry = {
-  position: { ...LEVEL_CONFIG.startPosition },
+  position: { ...getLevelConfig().startPosition },
   velocity: { x: 0, y: 0, z: 0 },
   rotation: { x: 0, y: 0, z: 0 },
   progress: 0,
@@ -27,12 +34,16 @@ export const flightRef: FlightTelemetry = {
   viewBlend: 0,
   isSantaOnSleigh: true,
   shakeTimer: 0,
+  activeHazardType: 'none',
+  snowIntensity: 0,
+  headlightOn: false,
 };
 
 export function resetFlightState(): void {
-  flightRef.position.x = LEVEL_CONFIG.startPosition.x;
-  flightRef.position.y = LEVEL_CONFIG.startPosition.y;
-  flightRef.position.z = LEVEL_CONFIG.startPosition.z;
+  const start = getLevelConfig().startPosition;
+  flightRef.position.x = start.x;
+  flightRef.position.y = start.y;
+  flightRef.position.z = start.z;
 
   flightRef.velocity.x = 0;
   flightRef.velocity.y = 0;
@@ -46,4 +57,7 @@ export function resetFlightState(): void {
   flightRef.elapsed = 0;
   flightRef.isSantaOnSleigh = true;
   flightRef.shakeTimer = 0;
+  flightRef.activeHazardType = 'none';
+  flightRef.snowIntensity = 0;
+  flightRef.headlightOn = false;
 }
