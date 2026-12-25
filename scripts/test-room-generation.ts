@@ -18,7 +18,7 @@ function overlaps(a: RoomObstacle, b: RoomObstacle): boolean {
 }
 
 const SEED_COUNT = 100;
-const HOUSES_PER_RUN = 5;
+const HOUSES_PER_RUN = 8;
 
 const templateCounts: Record<string, number> = {};
 const treeSpotsSeen = new Set<string>();

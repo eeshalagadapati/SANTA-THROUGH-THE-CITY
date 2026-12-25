@@ -9,6 +9,7 @@ import {
 } from '../config/roomConfig';
 import { generateRoomLayout } from '../config/roomGenerator';
 import { useGameStore, type RoomPrompt } from '../store/gameStore';
+import { GiftShapeMesh } from './GiftShapeMesh';
 import { getRoomSharedGeometries } from './roomAssets';
 import { StandingSanta } from './StandingSanta';
 
@@ -324,9 +325,13 @@ function WallDecorMesh({ item }: { item: WallDecorItem }) {
 function ChristmasTree({
   layout,
   placedGiftColor,
+  placedGiftRibbonColor,
+  placedGiftShape,
 }: {
   layout: RoomLayoutConfig;
   placedGiftColor: string | null;
+  placedGiftRibbonColor: string | null;
+  placedGiftShape: import('../config/levelConfig').GiftShape;
 }) {
   const { tree, theme } = layout;
   const geoms = getRoomSharedGeometries();
@@ -459,30 +464,12 @@ function ChristmasTree({
           rotation={[0, 0.28, 0]}
           name="delivered-gift"
         >
-          <mesh
-            geometry={geoms.unitBox}
-            scale={[0.62, 0.5, 0.58]}
-            castShadow
-            receiveShadow
-          >
-            <meshStandardMaterial color={placedGiftColor} roughness={0.42} metalness={0.08} />
-          </mesh>
-          <mesh geometry={geoms.unitBox} scale={[0.64, 0.52, 0.11]}>
-            <meshStandardMaterial color="#ffd452" metalness={0.55} roughness={0.25} />
-          </mesh>
-          <mesh geometry={geoms.unitBox} scale={[0.11, 0.52, 0.6]}>
-            <meshStandardMaterial color="#ffd452" metalness={0.55} roughness={0.25} />
-          </mesh>
-          {[-0.08, 0.08].map((bx) => (
-            <mesh
-              key={bx}
-              geometry={geoms.giftBowTorus}
-              position={[bx, 0.3, 0]}
-              rotation={[0, 0, bx * 5]}
-            >
-              <meshStandardMaterial color="#ffd452" metalness={0.55} roughness={0.25} />
-            </mesh>
-          ))}
+          <GiftShapeMesh
+            shape={placedGiftShape}
+            wrapColor={placedGiftColor}
+            ribbonColor={placedGiftRibbonColor ?? '#ffd452'}
+            scale={1.15}
+          />
         </group>
       )}
     </group>
@@ -499,6 +486,8 @@ export function InteriorRoom() {
   const roomDebugReroll = useGameStore((s) => s.roomDebugReroll);
   const giftPlacedInRoom = useGameStore((s) => s.giftPlacedInRoom);
   const activeGiftWrapColor = useGameStore((s) => s.activeGiftWrapColor);
+  const activeGiftRibbonColor = useGameStore((s) => s.activeGiftRibbonColor);
+  const activeGiftShape = useGameStore((s) => s.activeGiftShape);
 
   const geoms = getRoomSharedGeometries();
 
@@ -560,7 +549,9 @@ export function InteriorRoom() {
       if (e.code === 'KeyE') {
         if (e.repeat) return;
         const store = useGameStore.getState();
-        if (store.phase !== 'playing' || store.deliveryState !== 'insideRoom') return;
+        if (store.phase !== 'playing' || store.isPaused || store.deliveryState !== 'insideRoom') {
+          return;
+        }
         const currLayout = layoutRef.current;
 
         if (!store.giftPlacedInRoom) {
@@ -598,8 +589,9 @@ export function InteriorRoom() {
   }, []);
 
   useFrame(({ clock }, rawDelta) => {
-    const delta = Math.min(rawDelta, 0.05);
     const store = useGameStore.getState();
+    if (store.isPaused) return;
+    const delta = Math.min(rawDelta, 0.05);
     const currLayout = layoutRef.current;
     const keys = keysRef.current;
 
@@ -850,7 +842,12 @@ export function InteriorRoom() {
       </group>
 
       {/* === DECORATED CHRISTMAS TREE === */}
-      <ChristmasTree layout={layout} placedGiftColor={giftPlacedInRoom ? activeGiftWrapColor : null} />
+      <ChristmasTree
+        layout={layout}
+        placedGiftColor={giftPlacedInRoom ? activeGiftWrapColor : null}
+        placedGiftRibbonColor={activeGiftRibbonColor}
+        placedGiftShape={activeGiftShape}
+      />
 
       {/* === FURNITURE === */}
       {furniture.map((item) => (
@@ -867,6 +864,8 @@ export function InteriorRoom() {
           walkPhaseRef={walkPhaseRef}
           walkAmpRef={walkAmpRef}
           holdingGiftColor={giftPlacedInRoom ? null : activeGiftWrapColor}
+          holdingGiftRibbonColor={activeGiftRibbonColor}
+          holdingGiftShape={activeGiftShape}
         />
       </group>
     </group>

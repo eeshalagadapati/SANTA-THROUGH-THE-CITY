@@ -1,146 +1,142 @@
-let audioCtx: AudioContext | null = null;
+type SoundKey = 'honk' | 'hohoho' | 'gift' | 'score' | 'bird' | 'land' | 'music';
 
-function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const Ctx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctx) return null;
+const SOUND_PATHS: Record<SoundKey, string> = {
+  honk: '/audio/honk.mp3',
+  hohoho: '/audio/hohoho.mp3',
+  gift: '/audio/gift.mp3',
+  score: '/audio/score.mp3',
+  bird: '/audio/bird.mp3',
+  land: '/audio/land.mp3',
+  music: '/audio/music.mp3',
+};
 
-  if (!audioCtx) {
-    try {
-      audioCtx = new Ctx();
-    } catch {
-      return null;
+const SOUND_VOLUMES: Record<SoundKey, number> = {
+  honk: 0.72,
+  hohoho: 0.85,
+  gift: 0.7,
+  score: 0.68,
+  bird: 0.72,
+  land: 0.7,
+  music: 0.34,
+};
+
+let isMutedState = false;
+let musicAudio: HTMLAudioElement | null = null;
+let musicShouldPlay = false;
+let scoreFollowupTimer: number | null = null;
+const preloaded: Partial<Record<SoundKey, HTMLAudioElement>> = {};
+
+function ensurePreloaded(): void {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+  (Object.keys(SOUND_PATHS) as SoundKey[]).forEach((key) => {
+    if (preloaded[key]) return;
+    const audio = new Audio(SOUND_PATHS[key]);
+    audio.preload = 'auto';
+    audio.volume = SOUND_VOLUMES[key];
+    if (key === 'music') {
+      audio.loop = true;
+      musicAudio = audio;
     }
-  }
-  if (audioCtx.state === 'suspended') {
-    audioCtx.resume().catch(() => {
-      // Ignore autoplay resume errors before user interaction
-    });
-  }
-  return audioCtx;
+    preloaded[key] = audio;
+  });
 }
 
-/**
- * Playful two-note bird chirp using the Web Audio API.
- */
+// Preload all 7 audio assets immediately in the browser
+ensurePreloaded();
+
+function playSfx(key: Exclude<SoundKey, 'music'>, volumeMultiplier = 1): void {
+  if (isMutedState || typeof window === 'undefined' || typeof Audio === 'undefined') return;
+  ensurePreloaded();
+
+  const template = preloaded[key];
+  if (!template) return;
+
+  try {
+    const instance = template.cloneNode(true) as HTMLAudioElement;
+    instance.volume = Math.min(1, Math.max(0, SOUND_VOLUMES[key] * volumeMultiplier));
+    const p = instance.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        // Ignore browser autoplay restrictions before user interaction
+      });
+    }
+  } catch {
+    // Ignore playback errors
+  }
+}
+
+export function setAudioMuted(muted: boolean): void {
+  isMutedState = muted;
+  ensurePreloaded();
+  if (musicAudio) {
+    musicAudio.muted = muted;
+    if (muted) {
+      musicAudio.pause();
+    } else if (musicShouldPlay) {
+      const p = musicAudio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {});
+      }
+    }
+  }
+}
+
+export function startJingleBells(): void {
+  ensurePreloaded();
+  musicShouldPlay = true;
+  if (isMutedState || !musicAudio) return;
+  musicAudio.muted = false;
+  if (musicAudio.paused) {
+    const p = musicAudio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  }
+}
+
+export function stopJingleBells(): void {
+  musicShouldPlay = false;
+  if (musicAudio && !musicAudio.paused) {
+    musicAudio.pause();
+  }
+}
+
 export function playBirdChirp(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
-    const notes: Array<{ start: number; f0: number; f1: number; dur: number }> = [
-      { start: 0, f0: 1450, f1: 2150, dur: 0.1 },
-      { start: 0.13, f0: 1650, f1: 2400, dur: 0.12 },
-    ];
-
-    for (const note of notes) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(note.f0, now + note.start);
-      osc.frequency.exponentialRampToValueAtTime(note.f1, now + note.start + note.dur * 0.6);
-      osc.frequency.exponentialRampToValueAtTime(note.f0 * 0.92, now + note.start + note.dur);
-
-      gain.gain.setValueAtTime(0.001, now + note.start);
-      gain.gain.linearRampToValueAtTime(0.14, now + note.start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + note.start + note.dur);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + note.start);
-      osc.stop(now + note.start + note.dur + 0.02);
-    }
-  } catch {
-    // Ignore audio errors
-  }
+  playSfx('bird');
 }
 
-/**
- * Warm festive sleigh-bell chime using stacked harmonic Web Audio oscillators.
- */
+export function playSnowAlert(): void {
+  playSfx('honk', 0.45);
+}
+
 export function playBellChime(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
-    const freqs = [1046.5, 1318.5, 1568.0, 2093.0];
-
-    freqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const start = now + idx * 0.035;
-      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(0.11 / (idx * 0.4 + 1), start + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.55);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.6);
-    });
-  } catch {
-    // Ignore audio errors
-  }
+  playSfx('honk');
 }
 
-/**
- * Bright ascending chime when catching a falling gift.
- */
+export function playHoHoHo(): void {
+  playSfx('hohoho');
+}
+
+export function playLandSfx(): void {
+  playSfx('land');
+}
+
+export function playGiftPlacedSfx(): void {
+  if (scoreFollowupTimer !== null) {
+    window.clearTimeout(scoreFollowupTimer);
+    scoreFollowupTimer = null;
+  }
+  playSfx('gift');
+  scoreFollowupTimer = window.setTimeout(() => {
+    scoreFollowupTimer = null;
+    playSfx('score');
+  }, 450);
+}
+
 export function playGiftCatch(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
-    const notes = [587.33, 880.0];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const start = now + idx * 0.06;
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(0.12, start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.3);
-    });
-  } catch {
-    // Ignore audio errors
-  }
+  playSfx('score');
 }
 
-/**
- * Soft muffled bump sound when a bird hits the sleigh.
- */
 export function playHitThud(): void {
-  const ctx = getAudioContext();
-  if (!ctx) return;
-
-  try {
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(175, now);
-    osc.frequency.exponentialRampToValueAtTime(62, now + 0.22);
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.28);
-  } catch {
-    // Ignore audio errors
-  }
+  playSfx('bird', 0.65);
 }

@@ -1,12 +1,16 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type * as THREE from 'three';
+import type { GiftShape } from '../config/levelConfig';
+import { GiftShapeMesh } from './GiftShapeMesh';
 import { getSharedGeometries, getSleighPalette } from './sleighMaterials';
 
 interface StandingSantaProps {
   walkPhaseRef?: React.MutableRefObject<number>;
   walkAmpRef?: React.MutableRefObject<number>;
   holdingGiftColor?: string | null;
+  holdingGiftRibbonColor?: string | null;
+  holdingGiftShape?: GiftShape;
 }
 
 /**
@@ -18,6 +22,8 @@ export function StandingSanta({
   walkPhaseRef,
   walkAmpRef,
   holdingGiftColor = null,
+  holdingGiftRibbonColor = '#ffd86b',
+  holdingGiftShape = 'cube',
 }: StandingSantaProps) {
   const palette = getSleighPalette();
   const shared = getSharedGeometries();
@@ -148,21 +154,15 @@ export function StandingSanta({
           />
         </group>
 
-        {/* Carried gift box */}
+        {/* Carried gift shaped to fit cleanly down the chimney */}
         {holdingGiftColor && (
-          <group position={[0, 1.0, 0.44]} name="carried-gift">
-            <mesh castShadow>
-              <boxGeometry args={[0.42, 0.36, 0.38]} />
-              <meshStandardMaterial color={holdingGiftColor} roughness={0.48} />
-            </mesh>
-            <mesh>
-              <boxGeometry args={[0.44, 0.38, 0.08]} />
-              <meshStandardMaterial color="#ffd452" metalness={0.55} roughness={0.28} />
-            </mesh>
-            <mesh>
-              <boxGeometry args={[0.08, 0.38, 0.4]} />
-              <meshStandardMaterial color="#ffd452" metalness={0.55} roughness={0.28} />
-            </mesh>
+          <group position={[0, 1.0, 0.42]} name="carried-gift">
+            <GiftShapeMesh
+              shape={holdingGiftShape}
+              wrapColor={holdingGiftColor}
+              ribbonColor={holdingGiftRibbonColor ?? '#ffd86b'}
+              scale={0.78}
+            />
           </group>
         )}
 

@@ -2,15 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { playBirdChirp, playGiftCatch, playHitThud } from '../audio/soundEffects';
-import { HAZARDS_CONFIG } from '../config/hazardsConfig';
-import { isInLandingZone, LEVEL_CONFIG } from '../config/levelConfig';
+import {
+  BIRD_TYPES,
+  HAZARDS_CONFIG,
+  pickBirdTypeForLevel,
+  type BirdTypeConfig,
+} from '../config/hazardsConfig';
+import { getLevelConfig, isInLandingZone } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
 import { useGameStore, type GiftItem } from '../store/gameStore';
+import { GiftShapeMesh } from './GiftShapeMesh';
 
 interface ActiveBird {
   status: 'incoming' | 'fleeing';
+  config: BirdTypeConfig;
   side: -1 | 1;
   timeRemaining: number;
+  totalWarning: number;
   x: number;
   y: number;
   z: number;
@@ -47,78 +55,121 @@ let savedDroppedGifts: DroppedGift[] = [];
 let savedPrevSleighZ: number | null = null;
 
 /**
- * Generates which house gaps have a bird encounter for a run:
- * at most 1 per gap, never every pair, at least 1 encounter per run.
+ * Uses the level's planned 8s bird gaps directly so birds are guaranteed in
+ * at least every second gap starting with the first (never random-chance only).
  */
-function generateEncounterGaps(): boolean[] {
-  const gapCount = LEVEL_CONFIG.houses.length;
-  const gaps: boolean[] = [];
-  let count = 0;
-
-  for (let i = 0; i < gapCount; i++) {
-    const spawn = Math.random() < HAZARDS_CONFIG.encounterChance;
-    gaps.push(spawn);
-    if (spawn) count++;
-  }
-
-  if (count === 0) {
-    gaps[0] = true;
-  } else if (count === gapCount && gapCount > 1) {
-    gaps[gapCount - 1] = false;
-  }
-
-  return gaps;
+function getPlannedBirdGaps(birdGaps: boolean[], enabled: boolean): boolean[] {
+  if (!enabled) return new Array(birdGaps.length).fill(false);
+  return [...birdGaps];
 }
 
 function LowPolyBird({
+  config,
   birdRef,
   leftWingRef,
   rightWingRef,
 }: {
+  config: BirdTypeConfig;
   birdRef: React.RefObject<THREE.Group>;
   leftWingRef: React.RefObject<THREE.Group>;
   rightWingRef: React.RefObject<THREE.Group>;
 }) {
+  const isOwl = config.kind === 'owl';
+  const isFalcon = config.kind === 'falcon';
+  const wingLen = isOwl ? 1.8 : isFalcon ? 1.6 : 1.72;
+  const wingDepth = isOwl ? 0.96 : isFalcon ? 0.56 : 0.76;
+  const wingSweep = isFalcon ? -0.45 : isOwl ? 0.08 : 0.16;
+
   return (
-    <group ref={birdRef} visible={false} name="hazard-bird">
-      <mesh castShadow>
-        <boxGeometry args={[0.72, 0.56, 1.1]} />
-        <meshStandardMaterial color="#304369" roughness={0.75} />
+    <group ref={birdRef} visible={false} scale={config.scale} name={`hazard-bird-${config.kind}`}>
+      {/* Body (rounder for owl, sleeker for falcon) */}
+      <mesh castShadow scale={isOwl ? [1.22, 1.12, 0.98] : isFalcon ? [0.85, 0.78, 1.25] : [1, 1, 1]}>
+        <boxGeometry args={[0.78, 0.58, 1.15]} />
+        <meshStandardMaterial
+          color={config.bodyColor}
+          emissive={config.bodyEmissive}
+          emissiveIntensity={0.6}
+          roughness={0.65}
+        />
       </mesh>
+      {/* Contrasting chest */}
       <mesh position={[0, -0.18, 0.08]}>
-        <boxGeometry args={[0.56, 0.24, 0.85]} />
-        <meshStandardMaterial color="#87a2cf" roughness={0.85} />
+        <boxGeometry args={[0.6, 0.26, 0.9]} />
+        <meshStandardMaterial
+          color={config.bellyColor}
+          emissive={config.bellyColor}
+          emissiveIntensity={0.3}
+          roughness={0.78}
+        />
       </mesh>
-      <mesh position={[0, 0.24, 0.54]}>
-        <sphereGeometry args={[0.32, 10, 10]} />
-        <meshStandardMaterial color="#273757" roughness={0.72} />
+      {/* Head */}
+      <mesh position={[0, 0.28, isOwl ? 0.45 : 0.56]}>
+        <sphereGeometry args={[isOwl ? 0.4 : 0.32, 10, 10]} />
+        <meshStandardMaterial
+          color={config.bodyColor}
+          emissive={config.bodyEmissive}
+          emissiveIntensity={0.55}
+          roughness={0.65}
+        />
       </mesh>
-      <mesh position={[0, 0.2, 0.92]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[0.14, 0.42, 6]} />
-        <meshStandardMaterial color="#f5a938" roughness={0.45} />
+      {/* Owl ear tufts */}
+      {isOwl &&
+        [-0.26, 0.26].map((tx) => (
+          <mesh key={tx} position={[tx, 0.64, 0.4]} rotation={[0, 0, tx > 0 ? -0.3 : 0.3]}>
+            <coneGeometry args={[0.1, 0.28, 5]} />
+            <meshStandardMaterial color={config.wingColor} roughness={0.7} />
+          </mesh>
+        ))}
+      {/* Beak */}
+      <mesh position={[0, 0.22, isOwl ? 0.84 : 0.98]} rotation={[Math.PI / 2, 0, 0]}>
+        <coneGeometry args={[isFalcon ? 0.14 : 0.16, isFalcon ? 0.52 : 0.42, 6]} />
+        <meshStandardMaterial
+          color={config.beakColor}
+          emissive={config.beakColor}
+          emissiveIntensity={0.45}
+          roughness={0.4}
+        />
       </mesh>
-      <mesh position={[-0.17, 0.3, 0.72]}>
-        <sphereGeometry args={[0.055, 6, 6]} />
-        <meshBasicMaterial color="#ffe49c" />
+      {/* Bright eyes */}
+      <mesh position={[-0.18, 0.34, isOwl ? 0.72 : 0.74]}>
+        <sphereGeometry args={[isOwl ? 0.095 : 0.07, 6, 6]} />
+        <meshBasicMaterial color="#fff3b8" />
       </mesh>
-      <mesh position={[0.17, 0.3, 0.72]}>
-        <sphereGeometry args={[0.055, 6, 6]} />
-        <meshBasicMaterial color="#ffe49c" />
+      <mesh position={[0.18, 0.34, isOwl ? 0.72 : 0.74]}>
+        <sphereGeometry args={[isOwl ? 0.095 : 0.07, 6, 6]} />
+        <meshBasicMaterial color="#fff3b8" />
       </mesh>
-      <mesh position={[0, 0.06, -0.78]} rotation={[-0.2, 0, 0]}>
-        <boxGeometry args={[0.58, 0.12, 0.58]} />
-        <meshStandardMaterial color="#1f2d47" roughness={0.8} />
+      {/* Tail (long sleek tail for falcon, fan for owl/jay) */}
+      <mesh position={[0, 0.08, isFalcon ? -1.02 : -0.82]} rotation={[-0.18, 0, 0]}>
+        <boxGeometry args={[isFalcon ? 0.38 : 0.68, 0.12, isFalcon ? 1.05 : 0.62]} />
+        <meshStandardMaterial
+          color={config.wingColor}
+          emissive={config.wingEmissive}
+          emissiveIntensity={0.45}
+          roughness={0.75}
+        />
       </mesh>
-      <group ref={leftWingRef} position={[-0.36, 0.12, 0]}>
-        <mesh position={[-0.78, 0, 0]} rotation={[0, 0.15, 0]}>
-          <boxGeometry args={[1.55, 0.1, 0.72]} />
-          <meshStandardMaterial color="#405887" roughness={0.75} />
+      {/* Hinged flapping wings */}
+      <group ref={leftWingRef} position={[-0.38, 0.14, 0]}>
+        <mesh position={[-wingLen * 0.5, 0, 0]} rotation={[0, wingSweep, 0]}>
+          <boxGeometry args={[wingLen, 0.12, wingDepth]} />
+          <meshStandardMaterial
+            color={config.wingColor}
+            emissive={config.wingEmissive}
+            emissiveIntensity={0.55}
+            roughness={0.65}
+          />
         </mesh>
       </group>
-      <group ref={rightWingRef} position={[0.36, 0.12, 0]}>
-        <mesh position={[0.78, 0, 0]} rotation={[0, -0.15, 0]}>
-          <boxGeometry args={[1.55, 0.1, 0.72]} />
-          <meshStandardMaterial color="#405887" roughness={0.75} />
+      <group ref={rightWingRef} position={[0.38, 0.14, 0]}>
+        <mesh position={[wingLen * 0.5, 0, 0]} rotation={[0, -wingSweep, 0]}>
+          <boxGeometry args={[wingLen, 0.12, wingDepth]} />
+          <meshStandardMaterial
+            color={config.wingColor}
+            emissive={config.wingEmissive}
+            emissiveIntensity={0.55}
+            roughness={0.65}
+          />
         </mesh>
       </group>
     </group>
@@ -140,24 +191,14 @@ function ParachuteGiftMesh({
       position={[gift.x, gift.y, gift.z]}
       name={`dropped-gift-${gift.item.houseNumber}`}
     >
-      {/* Wrapped gift box */}
-      <mesh castShadow>
-        <boxGeometry args={[0.92, 0.8, 0.88]} />
-        <meshStandardMaterial
-          color={gift.item.wrapColor}
-          emissive={gift.item.wrapColor}
-          emissiveIntensity={0.35}
-          roughness={0.45}
-        />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[0.96, 0.84, 0.16]} />
-        <meshStandardMaterial color="#ffd86b" metalness={0.5} roughness={0.28} />
-      </mesh>
-      <mesh>
-        <boxGeometry args={[0.16, 0.84, 0.92]} />
-        <meshStandardMaterial color="#ffd86b" metalness={0.5} roughness={0.28} />
-      </mesh>
+      {/* Wrapped gift shape matching house gift */}
+      <GiftShapeMesh
+        shape={gift.item.shape}
+        wrapColor={gift.item.wrapColor}
+        ribbonColor={gift.item.ribbonColor}
+        scale={1.65}
+        emissiveIntensity={0.35}
+      />
 
       {/* Soft glowing catch aura ring so falling gifts pop at night */}
       <mesh position={[0, 0, 0]}>
@@ -235,6 +276,9 @@ export function BirdsHazard() {
   const [renderedDrops, setRenderedDrops] = useState<DroppedGift[]>(() =>
     hazardRunId === runId ? [...savedDroppedGifts] : []
   );
+  const [renderedBirdConfig, setRenderedBirdConfig] = useState<BirdTypeConfig>(
+    () => savedActiveBird?.config ?? BIRD_TYPES[1]
+  );
 
   // Reset all hazards strictly when a new run begins (Start / Play Again)
   useEffect(() => {
@@ -242,18 +286,69 @@ export function BirdsHazard() {
       setRenderedDrops([...savedDroppedGifts]);
       return;
     }
+    const store = useGameStore.getState();
+    const level = getLevelConfig(store.currentLevelId);
     hazardRunId = runId;
-    savedEncounterGaps = generateEncounterGaps();
-    savedTriggeredGaps = new Array(LEVEL_CONFIG.houses.length).fill(false);
+    savedEncounterGaps = getPlannedBirdGaps(level.birdGaps, level.hazards.birdsEnabled);
+    savedTriggeredGaps = new Array(level.houses.length).fill(false);
     savedActiveBird = null;
     savedDroppedGifts = [];
     savedPrevSleighZ = null;
     giftMeshRefs.current = {};
-    lastHonkIdRef.current = useGameStore.getState().honkEventId;
+    lastHonkIdRef.current = store.honkEventId;
     setRenderedDrops([]);
     if (birdGroupRef.current) birdGroupRef.current.visible = false;
-    useGameStore.getState().setBirdWarning(null);
+    if (flightRef.activeHazardType === 'bird') {
+      flightRef.activeHazardType = 'none';
+    }
+    store.setBirdWarning(null);
   }, [runId]);
+
+  // Dev-only shortcut: press B while flying to spawn a bird instantly for testing
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.code !== 'KeyB') return;
+      const store = useGameStore.getState();
+      if (store.phase !== 'playing' || store.isPaused || store.flightState !== 'flying') return;
+
+      const { bounds } = getLevelConfig(store.currentLevelId);
+      const birdConfig = BIRD_TYPES[Math.floor(Math.random() * BIRD_TYPES.length)];
+      const warningSec = Math.max(1.5, birdConfig.warningSeconds);
+      const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
+      const startX = THREE.MathUtils.clamp(
+        flightRef.position.x + side * 12.5,
+        bounds.minX + 1,
+        bounds.maxX - 1
+      );
+      const startY = THREE.MathUtils.clamp(
+        flightRef.position.y + 1.1,
+        bounds.minY + 2,
+        bounds.maxY - 0.5
+      );
+
+      flightRef.activeHazardType = 'bird';
+      savedActiveBird = {
+        status: 'incoming',
+        config: birdConfig,
+        side,
+        timeRemaining: warningSec,
+        totalWarning: warningSec,
+        x: startX,
+        y: startY,
+        z: flightRef.position.z - 22,
+        startX,
+        startY,
+        wingPhase: 0,
+      };
+      setRenderedBirdConfig(birdConfig);
+      store.setBirdWarning({ side, label: birdConfig.label, speedTier: birdConfig.speedTier });
+      playBirdChirp();
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // React to honk event (from H key or on-screen button)
   useEffect(() => {
@@ -294,20 +389,27 @@ export function BirdsHazard() {
       }
     }
 
-    // Pause all hazards unless actively flying
-    if (store.phase !== 'playing' || store.flightState !== 'flying') {
+    // Pause all hazards while paused or outside active flight
+    if (store.phase !== 'playing' || store.isPaused || store.flightState !== 'flying') {
       savedPrevSleighZ = sleighZ;
       return;
     }
+
+    const level = getLevelConfig(store.currentLevelId);
+    if (!level.hazards.birdsEnabled) return;
 
     const delta = Math.min(rawDelta, 0.05);
     const sleighDeltaZ = savedPrevSleighZ !== null ? sleighZ - savedPrevSleighZ : 0;
     savedPrevSleighZ = sleighZ;
 
-    const { houses, bounds, movement } = LEVEL_CONFIG;
+    const { houses, bounds, movement } = level;
 
-    // 1. Check if entering a valid mid-gap spawn point with safe distance before next house
-    if (!savedActiveBird && savedDroppedGifts.length === 0) {
+    // 1. Check if entering a valid mid-gap spawn point (never overlap with snow or landing zone)
+    if (
+      !savedActiveBird &&
+      savedDroppedGifts.length === 0 &&
+      flightRef.activeHazardType === 'none'
+    ) {
       const minClearDist = movement.forwardSpeed * HAZARDS_CONFIG.minSecondsBeforeHouse;
 
       for (let gapIdx = 0; gapIdx < houses.length; gapIdx++) {
@@ -317,32 +419,43 @@ export function BirdsHazard() {
         if (!nextHouse) continue;
         if (store.lostHouseNumbers.includes(nextHouse.houseNumber)) continue;
 
-        const prevZ = gapIdx === 0 ? LEVEL_CONFIG.startPosition.z : houses[gapIdx - 1].z;
-        const triggerZ = gapIdx === 0 ? prevZ - 8 : prevZ - 9.0;
+        const prevZ = gapIdx === 0 ? level.startPosition.z : houses[gapIdx - 1].z;
+        const triggerZ = gapIdx === 0 ? prevZ - 8 : prevZ - 16.0;
         const nextDeckRearZ = nextHouse.z + nextHouse.depth * 0.5;
         const distToHouse = sleighZ - nextDeckRearZ;
 
+        // Planned 8s bird gaps give plenty of clear sky for warning + honk/catch before landing zone
         if (sleighZ <= triggerZ && distToHouse >= minClearDist) {
-          if (isInLandingZone(sleighX, sleighZ, nextHouse)) continue;
+          if (isInLandingZone(sleighX, sleighZ, nextHouse, level)) continue;
 
           savedTriggeredGaps[gapIdx] = true;
+          flightRef.activeHazardType = 'bird';
+          const birdConfig = pickBirdTypeForLevel(level.id);
+          const warningSec = Math.max(1.5, birdConfig.warningSeconds);
           const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
-          const startX = sleighX + side * 22;
-          const startY = THREE.MathUtils.clamp(sleighY + 1.5, bounds.minY + 2, bounds.maxY);
+          const startX = THREE.MathUtils.clamp(
+            sleighX + side * 12.5,
+            bounds.minX + 1,
+            bounds.maxX - 1
+          );
+          const startY = THREE.MathUtils.clamp(sleighY + 1.1, bounds.minY + 2, bounds.maxY - 0.5);
 
           savedActiveBird = {
             status: 'incoming',
+            config: birdConfig,
             side,
-            timeRemaining: HAZARDS_CONFIG.warningSeconds,
+            timeRemaining: warningSec,
+            totalWarning: warningSec,
             x: startX,
             y: startY,
-            z: sleighZ - 26,
+            z: sleighZ - 22,
             startX,
             startY,
             wingPhase: 0,
           };
 
-          store.setBirdWarning({ side });
+          setRenderedBirdConfig(birdConfig);
+          store.setBirdWarning({ side, label: birdConfig.label, speedTier: birdConfig.speedTier });
           playBirdChirp();
           break;
         }
@@ -359,14 +472,14 @@ export function BirdsHazard() {
       if (bird.status === 'incoming') {
         bird.timeRemaining -= delta;
         const progress = THREE.MathUtils.clamp(
-          1 - bird.timeRemaining / HAZARDS_CONFIG.warningSeconds,
+          1 - bird.timeRemaining / bird.totalWarning,
           0,
           1
         );
         bird.x = THREE.MathUtils.lerp(bird.startX, sleighX, progress);
         bird.y = THREE.MathUtils.lerp(bird.startY, sleighY + 0.4, progress);
-        bird.z = sleighZ - THREE.MathUtils.lerp(24, 1.5, progress);
-        bird.wingPhase += delta * 15;
+        bird.z = sleighZ - THREE.MathUtils.lerp(22, 1.5, progress);
+        bird.wingPhase += delta * bird.config.wingFlapSpeed;
 
         birdGroup.position.set(bird.x, bird.y, bird.z);
         birdGroup.rotation.set(0.08, Math.atan2(-bird.side, 0.45), bird.side * 0.15);
@@ -522,11 +635,21 @@ export function BirdsHazard() {
         setRenderedDrops([...remaining]);
       }
     }
+
+    // Release shared hazard mutex once both bird and all falling gifts are gone
+    if (
+      !savedActiveBird &&
+      savedDroppedGifts.length === 0 &&
+      flightRef.activeHazardType === 'bird'
+    ) {
+      flightRef.activeHazardType = 'none';
+    }
   });
 
   return (
     <group name="birds-hazard-system">
       <LowPolyBird
+        config={renderedBirdConfig}
         birdRef={birdGroupRef}
         leftWingRef={leftWingRef}
         rightWingRef={rightWingRef}
