@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   applyRandomHouseNumberSet,
   getLevelConfig,
@@ -67,64 +66,14 @@ export interface HazardNotice {
   text: string;
 }
 
-interface PersistedProgress {
-  totalCoins: number;
-  bestScore: number;
-  unlockedLevel: LevelId;
-  levelBestStars: Record<LevelId, number>;
-  isMuted: boolean;
-}
-
-function sanitizeNonNegInt(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 0;
-  return Math.floor(value);
-}
-
-function sanitizeLevelId(value: unknown): LevelId {
-  if (value === 2 || value === 3) return value;
-  return 1;
-}
-
-function sanitizeStarsMap(value: unknown): Record<LevelId, number> {
-  const base: Record<LevelId, number> = { 1: 0, 2: 0, 3: 0 };
-  if (typeof value !== 'object' || value === null) return base;
-  const obj = value as Record<string, unknown>;
-  for (const id of [1, 2, 3] as LevelId[]) {
-    const raw = obj[String(id)];
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
-      base[id] = Math.max(0, Math.min(3, Math.floor(raw)));
-    }
+// Clear any old saved progress key from previous versions so every visit starts fresh
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage.removeItem(REWARDS_CONFIG.storageKey);
+  } catch {
+    // Ignore storage access errors (e.g. restricted / private browsing contexts)
   }
-  return base;
 }
-
-const safeStorage: StateStorage = {
-  getItem: (name: string): string | null => {
-    try {
-      const raw = window.localStorage.getItem(name);
-      if (!raw) return null;
-      const parsed: unknown = JSON.parse(raw);
-      if (typeof parsed !== 'object' || parsed === null) return null;
-      return raw;
-    } catch {
-      return null;
-    }
-  },
-  setItem: (name: string, value: string): void => {
-    try {
-      window.localStorage.setItem(name, value);
-    } catch {
-      // Ignore quota / privacy mode storage errors
-    }
-  },
-  removeItem: (name: string): void => {
-    try {
-      window.localStorage.removeItem(name);
-    } catch {
-      // Ignore storage errors
-    }
-  },
-};
 
 interface GameStore {
   phase: GamePhase;
@@ -299,9 +248,7 @@ function createInitialRunState(levelId: LevelId) {
   };
 }
 
-export const useGameStore = create<GameStore>()(
-  persist(
-    (set, get) => ({
+export const useGameStore = create<GameStore>()((set, get) => ({
       phase: 'menu',
       currentLevelId: 1,
       unlockedLevel: 1,
@@ -848,33 +795,4 @@ export const useGameStore = create<GameStore>()(
           if (!state.hazardNotice || state.hazardNotice.id !== id) return state;
           return { hazardNotice: null };
         }),
-    }),
-    {
-      name: REWARDS_CONFIG.storageKey,
-      storage: createJSONStorage<PersistedProgress>(() => safeStorage),
-      partialize: (state): PersistedProgress => ({
-        totalCoins: sanitizeNonNegInt(state.totalCoins),
-        bestScore: sanitizeNonNegInt(state.bestScore),
-        unlockedLevel: sanitizeLevelId(state.unlockedLevel),
-        levelBestStars: sanitizeStarsMap(state.levelBestStars),
-        isMuted: Boolean(state.isMuted),
-      }),
-      merge: (persistedState, currentState) => {
-        if (typeof persistedState !== 'object' || persistedState === null) {
-          return currentState;
-        }
-        const candidate = persistedState as Partial<PersistedProgress>;
-        const muted = Boolean(candidate.isMuted);
-        setAudioMuted(muted);
-        return {
-          ...currentState,
-          totalCoins: sanitizeNonNegInt(candidate.totalCoins),
-          bestScore: sanitizeNonNegInt(candidate.bestScore),
-          unlockedLevel: sanitizeLevelId(candidate.unlockedLevel),
-          levelBestStars: sanitizeStarsMap(candidate.levelBestStars),
-          isMuted: muted,
-        };
-      },
-    }
-  )
-);
+}));
