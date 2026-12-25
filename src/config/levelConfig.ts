@@ -1,6 +1,8 @@
 export interface HousePlacement {
   id: string;
   houseNumber: number;
+  residentName: string;
+  giftWrapColor: string;
   x: number;
   z: number;
   width: number;
@@ -93,6 +95,8 @@ export interface LevelConfig {
 const WALL_PALETTE = ['#d9c7ad', '#c8d2de', '#d2b4a1', '#dcd5c6', '#c1d1be'];
 const ROOF_PALETTE = ['#463b3c', '#3b4658', '#4f3d39', '#434b55', '#3c4c47'];
 const DOOR_PALETTE = ['#7a3b2e', '#344c63', '#5f432b', '#70292f'];
+const RESIDENT_NAMES = ['Maya', 'Leo', 'Chloe', 'Arjun', 'Nora'];
+const GIFT_WRAP_COLORS = ['#d9434f', '#2a9d63', '#3b78d4', '#e5a92a', '#8b57c7'];
 
 /**
  * Generates a straight row of uniform delivery houses with flat landing decks.
@@ -119,6 +123,8 @@ function buildStraightHouseRow(
     houses.push({
       id: `house-${i + 1}`,
       houseNumber: i + 1,
+      residentName: RESIDENT_NAMES[i % RESIDENT_NAMES.length],
+      giftWrapColor: GIFT_WRAP_COLORS[i % GIFT_WRAP_COLORS.length],
       x: 0,
       z,
       width,
