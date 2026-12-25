@@ -8,6 +8,7 @@ import {
   type HousePlacement,
 } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
+import { touchInputRef } from '../state/inputState';
 import { useGameStore, type FlightState } from '../store/gameStore';
 import { Reindeer, Rein } from './Reindeer';
 import { Santa } from './Santa';
@@ -519,8 +520,12 @@ export function Sleigh() {
         const up = keys.KeyW || keys.ArrowUp ? 1 : 0;
         const down = keys.KeyS || keys.ArrowDown ? 1 : 0;
 
-        const inputX = right - left;
-        const inputY = up - down;
+        const keyX = right - left;
+        const keyY = up - down;
+        const inputX = Math.abs(touchInputRef.x) > 0.01 ? touchInputRef.x : keyX;
+        const inputY = Math.abs(touchInputRef.y) > 0.01 ? touchInputRef.y : keyY;
+        const holdingDown = down === 1 || touchInputRef.y < -0.35;
+        const holdingUpNow = up === 1 || touchInputRef.y > 0.35;
 
         // Find any house whose wide landing zone the sleigh is currently approaching or over.
         // Santa can land at EVERY house (even delivered or lost-gift houses).
@@ -537,7 +542,7 @@ export function Sleigh() {
           }
         }
 
-        const isManuallyDescending = activeLandingHouse !== null && down === 1 && up === 0;
+        const isManuallyDescending = activeLandingHouse !== null && holdingDown && !holdingUpNow;
         const deckRestY = activeLandingHouse
           ? activeLandingHouse.deckY + landing.runnerRestOffsetY
           : bounds.minY;
@@ -739,9 +744,9 @@ export function Sleigh() {
         flightRef.rotation.z = 0;
         gallopBlendRef.current = 0;
 
-        // Holding W (or ArrowUp) while landed takes off smoothly (even during heavy snow!)
+        // Holding W (ArrowUp) or pushing the touch joystick up takes off smoothly (even during heavy snow!)
         const keys = keysRef.current;
-        const holdingUp = keys.KeyW || keys.ArrowUp;
+        const holdingUp = keys.KeyW || keys.ArrowUp || touchInputRef.y > 0.35;
         if (
           holdingUp &&
           store.canTakeOff &&

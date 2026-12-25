@@ -2,10 +2,59 @@ import { useEffect, useRef, useState } from 'react';
 import { getLevelConfig, LEVEL_LIST, type LevelId } from '../config/levelConfig';
 import { calculateStarRating, REWARDS_CONFIG } from '../config/rewardsConfig';
 import { flightRef } from '../state/flightRef';
+import type { InputMode } from '../state/inputState';
 import { useGameStore } from '../store/gameStore';
 import { GiftInventory } from './GiftInventory';
+import { TouchControls } from './TouchControls';
 
-function ControlsHelpGrid() {
+function ControlsHelpGrid({ inputMode }: { inputMode: InputMode }) {
+  if (inputMode === 'touch') {
+    return (
+      <div className="controls-grid controls-grid-compact">
+        <div className="control-item">
+          <div className="control-keys">
+            <span className="keycap">Joystick</span>
+          </div>
+          <div className="control-label">Fly &amp; Walk Inside</div>
+        </div>
+
+        <div className="control-item">
+          <div className="control-keys">
+            <span className="keycap">▼</span>
+            <span className="key-sep">·</span>
+            <span className="keycap">▲</span>
+          </div>
+          <div className="control-label">Hold Down to Land · Up to Take Off</div>
+        </div>
+
+        <div className="control-item">
+          <div className="control-keys">
+            <span className="keycap">Tap Button</span>
+          </div>
+          <div className="control-label">Enter · Place Gift · Go Up</div>
+        </div>
+
+        <div className="control-item">
+          <div className="control-keys">
+            <span className="keycap">Honk</span>
+            <span className="key-sep">·</span>
+            <span className="keycap">Light</span>
+          </div>
+          <div className="control-label">Tap Bottom-Right Buttons</div>
+        </div>
+
+        <div className="control-item control-item-wide">
+          <div className="control-keys">
+            <span className="keycap">Tap Card</span>
+            <span className="key-sep">·</span>
+            <span className="keycap">Top Bar</span>
+          </div>
+          <div className="control-label">Pick Gift · Camera, Mute &amp; Pause</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="controls-grid controls-grid-compact">
       <div className="control-item">
@@ -58,7 +107,8 @@ function ControlsHelpGrid() {
   );
 }
 
-function ProgressHUD() {
+function ProgressHUD({ inputMode }: { inputMode: InputMode }) {
+  const isTouch = inputMode === 'touch';
   const barRef = useRef<HTMLDivElement>(null);
   const percentRef = useRef<HTMLSpanElement>(null);
 
@@ -206,7 +256,9 @@ function ProgressHUD() {
           nextHouse && (
             <div className="hud-next-house">
               {hiddenBySnow
-                ? 'Fog ahead · Turn on Headlight [L]!'
+                ? isTouch
+                  ? 'Fog ahead · Tap Light!'
+                  : 'Fog ahead · Turn on Headlight [L]!'
                 : `Next: House #${nextHouse.houseNumber} – ${nextHouse.residentName}`}
             </div>
           )
@@ -216,25 +268,36 @@ function ProgressHUD() {
       {/* Top-right action buttons */}
       <div className="hud-right-buttons">
         <div className="hud-icon-row">
+          {!isChimneyOrIndoor && isTouch && (
+            <button
+              type="button"
+              className="small-hud-btn touch-top-btn"
+              onClick={toggleCameraMode}
+              aria-label="Toggle camera view"
+            >
+              {cameraMode === 'firstPerson' ? '3rd' : '1st'}
+            </button>
+          )}
           <button
             type="button"
-            className="small-hud-btn"
+            className={`small-hud-btn ${isTouch ? 'touch-top-btn' : ''}`}
             onClick={toggleMute}
             aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
           >
-            {isMuted ? 'Muted' : 'Sound'} <span className="keycap keycap-inline">M</span>
+            {isMuted ? 'Muted' : 'Sound'}{' '}
+            {!isTouch && <span className="keycap keycap-inline">M</span>}
           </button>
           <button
             type="button"
-            className="small-hud-btn"
+            className={`small-hud-btn ${isTouch ? 'touch-top-btn' : ''}`}
             onClick={togglePause}
             aria-label="Pause game"
           >
-            Pause <span className="keycap keycap-inline">Esc</span>
+            Pause {!isTouch && <span className="keycap keycap-inline">Esc</span>}
           </button>
         </div>
 
-        {!isChimneyOrIndoor && (
+        {!isChimneyOrIndoor && !isTouch && (
           <>
             <button
               type="button"
@@ -299,9 +362,15 @@ function ProgressHUD() {
             className="prompt-pill prompt-snow prompt-clickable"
             onClick={toggleHeadlight}
           >
-            <span>Snowstorm in 2s! Press</span>
-            <span className="keycap keycap-inline">L</span>
-            <span>for headlight</span>
+            {isTouch ? (
+              <span>Snowstorm in 2s! Tap Light</span>
+            ) : (
+              <>
+                <span>Snowstorm in 2s! Press</span>
+                <span className="keycap keycap-inline">L</span>
+                <span>for headlight</span>
+              </>
+            )}
           </button>
         )}
 
@@ -311,9 +380,15 @@ function ProgressHUD() {
             className="prompt-pill prompt-snow prompt-clickable"
             onClick={toggleHeadlight}
           >
-            <span>Heavy Snow! Press</span>
-            <span className="keycap keycap-inline">L</span>
-            <span>to see roofs</span>
+            {isTouch ? (
+              <span>Heavy Snow! Tap Light to see roofs</span>
+            ) : (
+              <>
+                <span>Heavy Snow! Press</span>
+                <span className="keycap keycap-inline">L</span>
+                <span>to see roofs</span>
+              </>
+            )}
           </button>
         )}
 
@@ -328,7 +403,13 @@ function ProgressHUD() {
             </span>
             <span className="prompt-eyebrow">{birdWarning.label}</span>
             <span>
-              HONK! Press <span className="keycap keycap-inline">H</span>
+              {isTouch ? (
+                'HONK! Tap Honk'
+              ) : (
+                <>
+                  HONK! Press <span className="keycap keycap-inline">H</span>
+                </>
+              )}
             </span>
             <span className="bird-arrow" aria-hidden="true">
               {birdWarning.side === -1 ? '←' : '→'}
@@ -340,7 +421,13 @@ function ProgressHUD() {
           <div className="prompt-pill prompt-land">
             <span className="prompt-eyebrow">House #{approachHouseNumber}</span>
             <span>
-              Hold <span className="keycap keycap-inline">S</span> to land
+              {isTouch ? (
+                'Hold joystick down to land'
+              ) : (
+                <>
+                  Hold <span className="keycap keycap-inline">S</span> to land
+                </>
+              )}
             </span>
           </div>
         )}
@@ -353,7 +440,13 @@ function ProgressHUD() {
           >
             <div className="prompt-title">No gift for this house</div>
             <div className="prompt-sub">
-              Hold <span className="keycap keycap-inline">W</span> to take off
+              {isTouch ? (
+                'Tap Take off or push joystick up'
+              ) : (
+                <>
+                  Hold <span className="keycap keycap-inline">W</span> to take off
+                </>
+              )}
             </div>
           </button>
         )}
@@ -366,7 +459,13 @@ function ProgressHUD() {
           >
             <span className="prompt-eyebrow">House #{landedHouseNumber}</span>
             <span>
-              Press <span className="keycap keycap-inline">E</span> to enter chimney
+              {isTouch ? (
+                'Tap Enter to go down chimney'
+              ) : (
+                <>
+                  Press <span className="keycap keycap-inline">E</span> to enter chimney
+                </>
+              )}
             </span>
           </button>
         )}
@@ -379,7 +478,13 @@ function ProgressHUD() {
           >
             <span className="prompt-eyebrow">Tree</span>
             <span>
-              Press <span className="keycap keycap-inline">E</span> to place gift
+              {isTouch ? (
+                'Tap Place gift'
+              ) : (
+                <>
+                  Press <span className="keycap keycap-inline">E</span> to place gift
+                </>
+              )}
             </span>
           </button>
         )}
@@ -392,7 +497,13 @@ function ProgressHUD() {
           >
             <span className="prompt-eyebrow">Fireplace</span>
             <span>
-              Press <span className="keycap keycap-inline">E</span> to go up
+              {isTouch ? (
+                'Tap Go up'
+              ) : (
+                <>
+                  Press <span className="keycap keycap-inline">E</span> to go up
+                </>
+              )}
             </span>
           </button>
         )}
@@ -405,7 +516,13 @@ function ProgressHUD() {
           >
             <div className="prompt-title">Gift Delivered to House #{landedHouseNumber}!</div>
             <div className="prompt-sub">
-              Hold <span className="keycap keycap-inline">W</span> to take off
+              {isTouch ? (
+                'Tap Take off or push joystick up'
+              ) : (
+                <>
+                  Hold <span className="keycap keycap-inline">W</span> to take off
+                </>
+              )}
             </div>
           </button>
         )}
@@ -428,8 +545,11 @@ function ProgressHUD() {
       </div>
 
       {flightState === 'landed' && deliveryState === 'pickingGift' && !isPaused && (
-        <GiftInventory />
+        <GiftInventory inputMode={inputMode} />
       )}
+
+      {/* Touch joystick + bottom-right action buttons (hidden on desktop/keyboard mode) */}
+      {isTouch && !isPaused && <TouchControls />}
 
       {/* Pause Overlay */}
       {isPaused && (
@@ -437,7 +557,7 @@ function ProgressHUD() {
           <div className="ui-card ui-card-pause">
             <span className="ui-badge">Game Paused</span>
             <h2 className="ui-title">Level {level.id}: {level.name}</h2>
-            <ControlsHelpGrid />
+            <ControlsHelpGrid inputMode={inputMode} />
             <div className="pause-actions">
               <button type="button" className="ui-button" onClick={togglePause}>
                 Resume
@@ -458,15 +578,17 @@ function ProgressHUD() {
         </div>
       )}
 
-      <div className="hud-hint">
-        {deliveryState === 'insideRoom' ? (
-          <>WASD / Arrows Walk &nbsp;·&nbsp; E Interact &nbsp;·&nbsp; Esc Pause</>
-        ) : (
-          <>
-            WASD Fly &nbsp;·&nbsp; Hold S Land &nbsp;·&nbsp; Hold W Take Off &nbsp;·&nbsp; H Honk &nbsp;·&nbsp; L Light &nbsp;·&nbsp; C Camera &nbsp;·&nbsp; Esc Pause
-          </>
-        )}
-      </div>
+      {!isTouch && (
+        <div className="hud-hint">
+          {deliveryState === 'insideRoom' ? (
+            <>WASD / Arrows Walk &nbsp;·&nbsp; E Interact &nbsp;·&nbsp; Esc Pause</>
+          ) : (
+            <>
+              WASD Fly &nbsp;·&nbsp; Hold S Land &nbsp;·&nbsp; Hold W Take Off &nbsp;·&nbsp; H Honk &nbsp;·&nbsp; L Light &nbsp;·&nbsp; C Camera &nbsp;·&nbsp; Esc Pause
+            </>
+          )}
+        </div>
+      )}
 
       <div
         className={`screen-fade ${isScreenFaded ? 'screen-fade-active' : ''}`}
@@ -476,7 +598,7 @@ function ProgressHUD() {
   );
 }
 
-export function UI() {
+export function UI({ inputMode = 'keyboard' }: { inputMode?: InputMode }) {
   const [showControls, setShowControls] = useState(false);
 
   const phase = useGameStore((s) => s.phase);
@@ -500,7 +622,7 @@ export function UI() {
   const toggleMute = useGameStore((s) => s.toggleMute);
 
   if (phase === 'playing') {
-    return <ProgressHUD />;
+    return <ProgressHUD inputMode={inputMode} />;
   }
 
   if (phase === 'complete') {
@@ -670,7 +792,7 @@ export function UI() {
           {showControls ? 'Hide Controls' : 'Show Controls'}
         </button>
 
-        {showControls && <ControlsHelpGrid />}
+        {showControls && <ControlsHelpGrid inputMode={inputMode} />}
         <div
           style={{
             marginTop: '10px',

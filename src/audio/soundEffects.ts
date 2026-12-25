@@ -43,6 +43,8 @@ function ensurePreloaded(): void {
     if (preloaded[key]) return;
     const audio = new Audio(SOUND_PATHS[key]);
     audio.preload = 'auto';
+    audio.setAttribute('playsinline', '');
+    (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
     audio.volume = key === 'music' ? 1.0 : SOUND_VOLUMES[key];
     if (key === 'music') {
       audio.loop = true;
@@ -123,6 +125,37 @@ function applyMusicFilter(muffled: boolean, immediate = false): void {
  */
 export function setMusicMuffled(muffled: boolean, immediate = false): void {
   applyMusicFilter(muffled, immediate);
+}
+
+/**
+ * Unlocks Web Audio & HTMLAudioElement playback synchronously inside a user
+ * tap/click gesture (essential for iOS Safari so music & indoor lowpass muffling work).
+ */
+export function unlockAudioOnGesture(): void {
+  ensurePreloaded();
+  ensureMusicGraph();
+  if (musicCtx) {
+    if (musicCtx.state === 'suspended') {
+      musicCtx.resume().catch(() => {});
+    }
+    try {
+      const silentBuffer = musicCtx.createBuffer(1, 1, 22050);
+      const src = musicCtx.createBufferSource();
+      src.buffer = silentBuffer;
+      src.connect(musicCtx.destination);
+      src.start(0);
+    } catch {
+      // Ignore silent buffer errors
+    }
+  }
+  applyMusicFilter(isMusicMuffled, true);
+  if (musicAudio && !isMutedState) {
+    musicAudio.muted = false;
+    const p = musicAudio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  }
 }
 
 // Preload all 7 audio assets immediately in the browser

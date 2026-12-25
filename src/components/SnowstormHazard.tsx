@@ -5,6 +5,7 @@ import { playSnowAlert } from '../audio/soundEffects';
 import { HAZARDS_CONFIG } from '../config/hazardsConfig';
 import { getLevelConfig } from '../config/levelConfig';
 import { flightRef } from '../state/flightRef';
+import { isCoarsePointerDevice } from '../state/inputState';
 import { useGameStore } from '../store/gameStore';
 
 interface FlakeData {
@@ -16,7 +17,9 @@ interface FlakeData {
   size: number;
 }
 
-const COUNT = HAZARDS_CONFIG.snowflakeCount;
+const COUNT = isCoarsePointerDevice()
+  ? Math.floor(HAZARDS_CONFIG.snowflakeCount * 0.48)
+  : HAZARDS_CONFIG.snowflakeCount;
 const BOX_W = 36;
 const BOX_H = 22;
 const BOX_D = 42;

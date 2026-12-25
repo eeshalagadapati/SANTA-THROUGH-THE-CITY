@@ -5,6 +5,7 @@ import { HAZARDS_CONFIG } from '../config/hazardsConfig';
 import { getLevelConfig, type EnvironmentTheme, type LevelConfig } from '../config/levelConfig';
 import { createSeededRandom } from '../config/roomGenerator';
 import { flightRef } from '../state/flightRef';
+import { isCoarsePointerDevice } from '../state/inputState';
 import { useGameStore } from '../store/gameStore';
 
 const STRIPE_COUNT = 8;
@@ -451,14 +452,18 @@ function HorizonScenery({ level }: { level: LevelConfig }) {
       }
     };
 
-    buildMountainRing(0, 148, 188, 148, 192, 54, 42, 62, 34, 62);
-    buildMountainRing(1, 198, 255, 200, 260, 68, 56, 84, 58, 102);
-    buildMountainRing(2, 265, 345, 270, 350, 86, 76, 118, 88, 152);
+    const isMobile = isCoarsePointerDevice();
+    buildMountainRing(0, 148, 188, 148, 192, isMobile ? 74 : 54, 42, 62, 34, 62);
+    buildMountainRing(1, 198, 255, 200, 260, isMobile ? 96 : 68, 56, 84, 58, 102);
+    if (!isMobile) {
+      buildMountainRing(2, 265, 345, 270, 350, 86, 76, 118, 88, 152);
+    }
 
     // Rolling snowy hills filling the entire gap between neighbourhood (±78) and mountains (±155)
     for (const side of [-1, 1] as const) {
-      for (let z = startZ + 145; z >= endZ - 165; z -= range(26, 38)) {
-        for (let k = 0; k < 2; k++) {
+      for (let z = startZ + 145; z >= endZ - 165; z -= range(isMobile ? 42 : 26, isMobile ? 56 : 38)) {
+        const hillCount = isMobile ? 1 : 2;
+        for (let k = 0; k < hillCount; k++) {
           hs.push({
             x: side * range(88, 156),
             z: z + range(-16, 16),
@@ -788,8 +793,8 @@ export function Environment() {
         intensity={theme.dirLightIntensity}
         color={theme.dirLightColor}
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        shadow-mapSize-width={isCoarsePointerDevice() ? 1024 : 2048}
+        shadow-mapSize-height={isCoarsePointerDevice() ? 1024 : 2048}
         shadow-camera-near={10}
         shadow-camera-far={240}
         shadow-camera-left={-70}
