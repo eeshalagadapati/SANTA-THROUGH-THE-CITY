@@ -72,13 +72,11 @@ function ProgressHUD() {
   const headlightOn = useGameStore((s) => s.headlightOn);
   const snowState = useGameStore((s) => s.snowState);
   const cameraMode = useGameStore((s) => s.cameraMode);
-  const showCatchDebug = useGameStore((s) => s.showCatchDebug);
 
   const togglePause = useGameStore((s) => s.togglePause);
   const toggleMute = useGameStore((s) => s.toggleMute);
   const toggleHeadlight = useGameStore((s) => s.toggleHeadlight);
   const toggleCameraMode = useGameStore((s) => s.toggleCameraMode);
-  const toggleCatchDebug = useGameStore((s) => s.toggleCatchDebug);
   const replayGame = useGameStore((s) => s.replayGame);
   const goToMenu = useGameStore((s) => s.goToMenu);
   const beginEnterChimney = useGameStore((s) => s.beginEnterChimney);
@@ -274,16 +272,6 @@ function ProgressHUD() {
                 <span className="keycap keycap-inline">H</span>
               </button>
             )}
-
-            {import.meta.env.DEV && (
-              <button
-                type="button"
-                className={`debug-toggle-btn ${showCatchDebug ? 'debug-toggle-active' : ''}`}
-                onClick={toggleCatchDebug}
-              >
-                {showCatchDebug ? 'Spheres: ON' : 'Spheres: OFF'}
-              </button>
-            )}
           </>
         )}
       </div>
@@ -472,14 +460,10 @@ function ProgressHUD() {
 
       <div className="hud-hint">
         {deliveryState === 'insideRoom' ? (
-          <>
-            WASD / Arrows Walk &nbsp;·&nbsp; E Interact &nbsp;·&nbsp; Esc Pause
-            {import.meta.env.DEV && <> &nbsp;·&nbsp; R Reroll (dev)</>}
-          </>
+          <>WASD / Arrows Walk &nbsp;·&nbsp; E Interact &nbsp;·&nbsp; Esc Pause</>
         ) : (
           <>
             WASD Fly &nbsp;·&nbsp; Hold S Land &nbsp;·&nbsp; Hold W Take Off &nbsp;·&nbsp; H Honk &nbsp;·&nbsp; L Light &nbsp;·&nbsp; C Camera &nbsp;·&nbsp; Esc Pause
-            {import.meta.env.DEV && <> &nbsp;·&nbsp; B Bird (dev)</>}
           </>
         )}
       </div>
@@ -687,6 +671,16 @@ export function UI() {
         </button>
 
         {showControls && <ControlsHelpGrid />}
+        <div
+          style={{
+            marginTop: '10px',
+            fontSize: '11px',
+            opacity: 0.72,
+            letterSpacing: '0.02em',
+          }}
+        >
+          Sounds: elevenlabs.io
+        </div>
       </div>
     </div>
   );

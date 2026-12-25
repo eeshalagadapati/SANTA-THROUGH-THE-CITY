@@ -141,7 +141,6 @@ interface GameStore {
   cameraMode: CameraMode;
   runId: number;
   levelSeed: number;
-  roomDebugReroll: number;
   targetHouseIndex: number;
   approachHouseNumber: number | null;
   landedHouseNumber: number | null;
@@ -177,7 +176,6 @@ interface GameStore {
   honkCooldownActive: boolean;
   hohohoNoticeId: number | null;
   hazardNotice: HazardNotice | null;
-  showCatchDebug: boolean;
 
   startGame: (levelId?: LevelId) => void;
   goToMenu: () => void;
@@ -190,8 +188,6 @@ interface GameStore {
   toggleHeadlight: () => void;
   setSnowState: (snowState: SnowState) => void;
   toggleCameraMode: () => void;
-  toggleCatchDebug: () => void;
-  rerollCurrentRoom: () => void;
 
   setFlightState: (flightState: FlightState) => void;
   setApproachHouseNumber: (houseNumber: number | null) => void;
@@ -271,7 +267,6 @@ function createInitialRunState(levelId: LevelId) {
     snowState: 'clear' as SnowState,
     flightState: 'flying' as FlightState,
     deliveryState: 'none' as DeliveryState,
-    roomDebugReroll: 0,
     targetHouseIndex: 0,
     approachHouseNumber: null as number | null,
     landedHouseNumber: null as number | null,
@@ -313,7 +308,6 @@ export const useGameStore = create<GameStore>()(
       levelBestStars: { 1: 0, 2: 0, 3: 0 },
       isMuted: false,
       cameraMode: 'thirdPerson',
-      showCatchDebug: false,
       runId: 0,
       levelSeed: generateLevelSeed(),
       totalCoins: 0,
@@ -323,11 +317,6 @@ export const useGameStore = create<GameStore>()(
       toggleCameraMode: () =>
         set((state) => ({
           cameraMode: state.cameraMode === 'thirdPerson' ? 'firstPerson' : 'thirdPerson',
-        })),
-
-      toggleCatchDebug: () =>
-        set((state) => ({
-          showCatchDebug: !state.showCatchDebug,
         })),
 
       togglePause: () =>
@@ -356,15 +345,6 @@ export const useGameStore = create<GameStore>()(
         set((state) => {
           if (state.snowState === snowState) return state;
           return { snowState };
-        }),
-
-      rerollCurrentRoom: () =>
-        set((state) => {
-          if (state.phase !== 'playing' || state.deliveryState !== 'insideRoom') return state;
-          return {
-            roomDebugReroll: state.roomDebugReroll + 1,
-            roomPrompt: null,
-          };
         }),
 
       startGame: (requestedLevelId) => {
@@ -501,7 +481,6 @@ export const useGameStore = create<GameStore>()(
         set({
           flightState: 'landed',
           deliveryState: hasGiftForHouse ? 'pickingGift' : 'noGift',
-          roomDebugReroll: 0,
           approachHouseNumber: null,
           landedHouseNumber: houseNumber,
           correctGiftId: null,

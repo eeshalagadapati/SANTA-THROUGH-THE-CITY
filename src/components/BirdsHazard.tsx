@@ -70,13 +70,11 @@ function LowPolyBird({
   birdRef,
   leftWingRef,
   rightWingRef,
-  showDebug,
 }: {
   config: BirdTypeConfig;
   birdRef: React.RefObject<THREE.Group>;
   leftWingRef: React.RefObject<THREE.Group>;
   rightWingRef: React.RefObject<THREE.Group>;
-  showDebug: boolean;
 }) {
   const isOwl = config.kind === 'owl';
   const isFalcon = config.kind === 'falcon';
@@ -228,25 +226,15 @@ function LowPolyBird({
           </group>
         </group>
       </group>
-
-      {/* Dev-only bird hit-radius sphere matching wingspan */}
-      {showDebug && (
-        <mesh>
-          <sphereGeometry args={[config.hitRadius, 12, 10]} />
-          <meshBasicMaterial color="#ff7366" wireframe transparent opacity={0.65} fog={false} />
-        </mesh>
-      )}
     </group>
   );
 }
 
 function ParachuteGiftMesh({
   gift,
-  showDebug,
   registerRef,
 }: {
   gift: DroppedGift;
-  showDebug: boolean;
   registerRef: (id: string, el: THREE.Group | null) => void;
 }) {
   return (
@@ -269,14 +257,6 @@ function ParachuteGiftMesh({
         <torusGeometry args={[1.05, 0.045, 6, 20]} />
         <meshBasicMaterial color="#ffe58f" transparent opacity={0.65} />
       </mesh>
-
-      {/* Dev-only gift catch-radius debug sphere */}
-      {showDebug && (
-        <mesh>
-          <sphereGeometry args={[HAZARDS_CONFIG.giftCatchRadius, 12, 10]} />
-          <meshBasicMaterial color="#ffd85c" wireframe transparent opacity={0.6} />
-        </mesh>
-      )}
 
       {/* Parachute cords */}
       {[
@@ -319,13 +299,11 @@ function ParachuteGiftMesh({
 export function BirdsHazard() {
   const runId = useGameStore((s) => s.runId);
   const honkEventId = useGameStore((s) => s.honkEventId);
-  const showCatchDebug = useGameStore((s) => s.showCatchDebug);
 
   const birdGroupRef = useRef<THREE.Group>(null);
   const leftWingRef = useRef<THREE.Group>(null);
   const rightWingRef = useRef<THREE.Group>(null);
   const giftMeshRefs = useRef<Record<string, THREE.Group | null>>({});
-  const debugSphereRefs = useRef<Array<THREE.Mesh | null>>([]);
 
   // Pre-allocated scratch math objects — zero allocations in useFrame
   const sleighPosRef = useRef(new THREE.Vector3());
@@ -368,52 +346,6 @@ export function BirdsHazard() {
     store.setBirdWarning(null);
   }, [runId]);
 
-  // Dev-only shortcut: press B while flying to spawn a bird instantly for testing
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.code !== 'KeyB') return;
-      const store = useGameStore.getState();
-      if (store.phase !== 'playing' || store.isPaused || store.flightState !== 'flying') return;
-
-      const { bounds } = getLevelConfig(store.currentLevelId);
-      const birdConfig = BIRD_TYPES[Math.floor(Math.random() * BIRD_TYPES.length)];
-      const warningSec = Math.max(1.5, birdConfig.warningSeconds);
-      const side: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
-      const startX = THREE.MathUtils.clamp(
-        flightRef.position.x + side * 12.5,
-        bounds.minX + 1,
-        bounds.maxX - 1
-      );
-      const startY = THREE.MathUtils.clamp(
-        flightRef.position.y + 1.1,
-        bounds.minY + 2,
-        bounds.maxY - 0.5
-      );
-
-      flightRef.activeHazardType = 'bird';
-      savedActiveBird = {
-        status: 'incoming',
-        config: birdConfig,
-        side,
-        timeRemaining: warningSec,
-        totalWarning: warningSec,
-        x: startX,
-        y: startY,
-        z: flightRef.position.z - 22,
-        startX,
-        startY,
-        wingPhase: 0,
-      };
-      setRenderedBirdConfig(birdConfig);
-      store.setBirdWarning({ side, label: birdConfig.label, speedTier: birdConfig.speedTier });
-      playBirdChirp();
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   // React to honk event (from H key or on-screen button)
   useEffect(() => {
     if (honkEventId === lastHonkIdRef.current) return;
@@ -440,18 +372,6 @@ export function BirdsHazard() {
       flightRef.rotation.z
     );
     sleighQuatRef.current.setFromEuler(sleighEulerRef.current);
-
-    if (import.meta.env.DEV && store.showCatchDebug) {
-      for (let s = 0; s < CATCH_SPHERES.length; s++) {
-        const mesh = debugSphereRefs.current[s];
-        if (!mesh) continue;
-        sphereWorldRef.current
-          .copy(CATCH_SPHERES[s].local)
-          .applyQuaternion(sleighQuatRef.current)
-          .add(sleighPosRef.current);
-        mesh.position.copy(sphereWorldRef.current);
-      }
-    }
 
     // Pause all hazards while paused or outside active flight
     if (store.phase !== 'playing' || store.isPaused || store.flightState !== 'flying') {
@@ -731,36 +651,17 @@ export function BirdsHazard() {
         birdRef={birdGroupRef}
         leftWingRef={leftWingRef}
         rightWingRef={rightWingRef}
-        showDebug={Boolean(import.meta.env.DEV && showCatchDebug)}
       />
 
       {renderedDrops.map((gift) => (
         <ParachuteGiftMesh
           key={gift.item.id}
           gift={gift}
-          showDebug={Boolean(import.meta.env.DEV && showCatchDebug)}
           registerRef={(id, el) => {
             giftMeshRefs.current[id] = el;
           }}
         />
       ))}
-
-      {/* Dev-only catch-radius debug spheres covering sleigh, Santa, and all reindeer */}
-      {import.meta.env.DEV && showCatchDebug && (
-        <group name="catch-debug-spheres">
-          {CATCH_SPHERES.map((s, idx) => (
-            <mesh
-              key={idx}
-              ref={(el) => {
-                debugSphereRefs.current[idx] = el;
-              }}
-            >
-              <sphereGeometry args={[s.radius, 14, 12]} />
-              <meshBasicMaterial color="#5eff9a" wireframe transparent opacity={0.5} />
-            </mesh>
-          ))}
-        </group>
-      )}
     </group>
   );
 }
