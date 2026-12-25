@@ -63,115 +63,179 @@ function getPlannedBirdGaps(birdGaps: boolean[], enabled: boolean): boolean[] {
   return [...birdGaps];
 }
 
+const OUTLINE_COLOR = '#121824';
+
 function LowPolyBird({
   config,
   birdRef,
   leftWingRef,
   rightWingRef,
+  showDebug,
 }: {
   config: BirdTypeConfig;
   birdRef: React.RefObject<THREE.Group>;
   leftWingRef: React.RefObject<THREE.Group>;
   rightWingRef: React.RefObject<THREE.Group>;
+  showDebug: boolean;
 }) {
   const isOwl = config.kind === 'owl';
   const isFalcon = config.kind === 'falcon';
   const wingLen = isOwl ? 1.8 : isFalcon ? 1.6 : 1.72;
   const wingDepth = isOwl ? 0.96 : isFalcon ? 0.56 : 0.76;
   const wingSweep = isFalcon ? -0.45 : isOwl ? 0.08 : 0.16;
+  const tipLen = wingLen * 0.34;
+  const mainWingLen = wingLen - tipLen;
+  const outlinePad = 0.11;
 
   return (
-    <group ref={birdRef} visible={false} scale={config.scale} name={`hazard-bird-${config.kind}`}>
-      {/* Body (rounder for owl, sleeker for falcon) */}
-      <mesh castShadow scale={isOwl ? [1.22, 1.12, 0.98] : isFalcon ? [0.85, 0.78, 1.25] : [1, 1, 1]}>
-        <boxGeometry args={[0.78, 0.58, 1.15]} />
-        <meshStandardMaterial
-          color={config.bodyColor}
-          emissive={config.bodyEmissive}
-          emissiveIntensity={0.6}
-          roughness={0.65}
-        />
-      </mesh>
-      {/* Contrasting chest */}
-      <mesh position={[0, -0.18, 0.08]}>
-        <boxGeometry args={[0.6, 0.26, 0.9]} />
-        <meshStandardMaterial
-          color={config.bellyColor}
-          emissive={config.bellyColor}
-          emissiveIntensity={0.3}
-          roughness={0.78}
-        />
-      </mesh>
-      {/* Head */}
-      <mesh position={[0, 0.28, isOwl ? 0.45 : 0.56]}>
-        <sphereGeometry args={[isOwl ? 0.4 : 0.32, 10, 10]} />
-        <meshStandardMaterial
-          color={config.bodyColor}
-          emissive={config.bodyEmissive}
-          emissiveIntensity={0.55}
-          roughness={0.65}
-        />
-      </mesh>
-      {/* Owl ear tufts */}
-      {isOwl &&
-        [-0.26, 0.26].map((tx) => (
-          <mesh key={tx} position={[tx, 0.64, 0.4]} rotation={[0, 0, tx > 0 ? -0.3 : 0.3]}>
-            <coneGeometry args={[0.1, 0.28, 5]} />
-            <meshStandardMaterial color={config.wingColor} roughness={0.7} />
+    <group ref={birdRef} visible={false} name={`hazard-bird-${config.kind}`}>
+      {/* Flat-lit high-contrast solid colours (no glow/emissive, fog excluded) + thin dark outline */}
+      <group scale={config.scale}>
+        {/* Body */}
+        <group scale={isOwl ? [1.22, 1.12, 0.98] : isFalcon ? [0.85, 0.78, 1.25] : [1, 1, 1]}>
+          <mesh>
+            <boxGeometry args={[0.78, 0.58, 1.15]} />
+            <meshBasicMaterial color={config.bodyColor} fog={false} />
           </mesh>
-        ))}
-      {/* Beak */}
-      <mesh position={[0, 0.22, isOwl ? 0.84 : 0.98]} rotation={[Math.PI / 2, 0, 0]}>
-        <coneGeometry args={[isFalcon ? 0.14 : 0.16, isFalcon ? 0.52 : 0.42, 6]} />
-        <meshStandardMaterial
-          color={config.beakColor}
-          emissive={config.beakColor}
-          emissiveIntensity={0.45}
-          roughness={0.4}
-        />
-      </mesh>
-      {/* Bright eyes */}
-      <mesh position={[-0.18, 0.34, isOwl ? 0.72 : 0.74]}>
-        <sphereGeometry args={[isOwl ? 0.095 : 0.07, 6, 6]} />
-        <meshBasicMaterial color="#fff3b8" />
-      </mesh>
-      <mesh position={[0.18, 0.34, isOwl ? 0.72 : 0.74]}>
-        <sphereGeometry args={[isOwl ? 0.095 : 0.07, 6, 6]} />
-        <meshBasicMaterial color="#fff3b8" />
-      </mesh>
-      {/* Tail (long sleek tail for falcon, fan for owl/jay) */}
-      <mesh position={[0, 0.08, isFalcon ? -1.02 : -0.82]} rotation={[-0.18, 0, 0]}>
-        <boxGeometry args={[isFalcon ? 0.38 : 0.68, 0.12, isFalcon ? 1.05 : 0.62]} />
-        <meshStandardMaterial
-          color={config.wingColor}
-          emissive={config.wingEmissive}
-          emissiveIntensity={0.45}
-          roughness={0.75}
-        />
-      </mesh>
-      {/* Hinged flapping wings */}
-      <group ref={leftWingRef} position={[-0.38, 0.14, 0]}>
-        <mesh position={[-wingLen * 0.5, 0, 0]} rotation={[0, wingSweep, 0]}>
-          <boxGeometry args={[wingLen, 0.12, wingDepth]} />
-          <meshStandardMaterial
-            color={config.wingColor}
-            emissive={config.wingEmissive}
-            emissiveIntensity={0.55}
-            roughness={0.65}
-          />
+          <mesh>
+            <boxGeometry args={[0.78 + outlinePad, 0.58 + outlinePad, 1.15 + outlinePad]} />
+            <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+          </mesh>
+        </group>
+
+        {/* Contrasting belly */}
+        <mesh position={[0, -0.18, 0.08]}>
+          <boxGeometry args={[0.62, 0.26, 0.92]} />
+          <meshBasicMaterial color={config.bellyColor} fog={false} />
         </mesh>
-      </group>
-      <group ref={rightWingRef} position={[0.38, 0.14, 0]}>
-        <mesh position={[wingLen * 0.5, 0, 0]} rotation={[0, -wingSweep, 0]}>
-          <boxGeometry args={[wingLen, 0.12, wingDepth]} />
-          <meshStandardMaterial
-            color={config.wingColor}
-            emissive={config.wingEmissive}
-            emissiveIntensity={0.55}
-            roughness={0.65}
-          />
+
+        {/* Head */}
+        <group position={[0, 0.28, isOwl ? 0.45 : 0.56]}>
+          <mesh>
+            <sphereGeometry args={[isOwl ? 0.4 : 0.32, 10, 10]} />
+            <meshBasicMaterial color={config.bodyColor} fog={false} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[(isOwl ? 0.4 : 0.32) + outlinePad * 0.55, 10, 10]} />
+            <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+          </mesh>
+        </group>
+
+        {/* Owl ear tufts */}
+        {isOwl &&
+          [-0.26, 0.26].map((tx) => (
+            <group key={tx} position={[tx, 0.64, 0.4]} rotation={[0, 0, tx > 0 ? -0.3 : 0.3]}>
+              <mesh>
+                <coneGeometry args={[0.1, 0.28, 5]} />
+                <meshBasicMaterial color={config.wingTipColor} fog={false} />
+              </mesh>
+              <mesh scale={1.25}>
+                <coneGeometry args={[0.1, 0.28, 5]} />
+                <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+              </mesh>
+            </group>
+          ))}
+
+        {/* Vivid orange beak */}
+        <group position={[0, 0.22, isOwl ? 0.84 : 0.98]} rotation={[Math.PI / 2, 0, 0]}>
+          <mesh>
+            <coneGeometry args={[isFalcon ? 0.14 : 0.16, isFalcon ? 0.52 : 0.42, 6]} />
+            <meshBasicMaterial color={config.beakColor} fog={false} />
+          </mesh>
+          <mesh scale={1.22}>
+            <coneGeometry args={[isFalcon ? 0.14 : 0.16, isFalcon ? 0.52 : 0.42, 6]} />
+            <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+          </mesh>
+        </group>
+
+        {/* High-contrast dark eyes */}
+        <mesh position={[-0.18, 0.34, isOwl ? 0.72 : 0.74]}>
+          <sphereGeometry args={[isOwl ? 0.085 : 0.068, 6, 6]} />
+          <meshBasicMaterial color="#181c24" fog={false} />
         </mesh>
+        <mesh position={[0.18, 0.34, isOwl ? 0.72 : 0.74]}>
+          <sphereGeometry args={[isOwl ? 0.085 : 0.068, 6, 6]} />
+          <meshBasicMaterial color="#181c24" fog={false} />
+        </mesh>
+
+        {/* Tail with dark tip contrast & outline */}
+        <group position={[0, 0.08, isFalcon ? -1.02 : -0.82]} rotation={[-0.18, 0, 0]}>
+          <mesh>
+            <boxGeometry args={[isFalcon ? 0.38 : 0.68, 0.12, isFalcon ? 1.05 : 0.62]} />
+            <meshBasicMaterial color={config.wingTipColor} fog={false} />
+          </mesh>
+          <mesh>
+            <boxGeometry
+              args={[
+                (isFalcon ? 0.38 : 0.68) + outlinePad,
+                0.12 + outlinePad * 0.9,
+                (isFalcon ? 1.05 : 0.62) + outlinePad,
+              ]}
+            />
+            <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+          </mesh>
+        </group>
+
+        {/* Left hinged flapping wing + darker wing tip + thin dark outline */}
+        <group ref={leftWingRef} position={[-0.38, 0.14, 0]}>
+          <group rotation={[0, wingSweep, 0]}>
+            <mesh position={[-mainWingLen * 0.5, 0, 0]}>
+              <boxGeometry args={[mainWingLen, 0.13, wingDepth]} />
+              <meshBasicMaterial color={config.wingColor} fog={false} />
+            </mesh>
+            <mesh position={[-mainWingLen * 0.5, 0, 0]}>
+              <boxGeometry
+                args={[mainWingLen + outlinePad, 0.13 + outlinePad * 0.9, wingDepth + outlinePad]}
+              />
+              <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+            </mesh>
+            <mesh position={[-(mainWingLen + tipLen * 0.5), 0, 0]}>
+              <boxGeometry args={[tipLen, 0.12, wingDepth * 0.86]} />
+              <meshBasicMaterial color={config.wingTipColor} fog={false} />
+            </mesh>
+            <mesh position={[-(mainWingLen + tipLen * 0.5), 0, 0]}>
+              <boxGeometry
+                args={[tipLen + outlinePad, 0.12 + outlinePad * 0.9, wingDepth * 0.86 + outlinePad]}
+              />
+              <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Right hinged flapping wing + darker wing tip + thin dark outline */}
+        <group ref={rightWingRef} position={[0.38, 0.14, 0]}>
+          <group rotation={[0, -wingSweep, 0]}>
+            <mesh position={[mainWingLen * 0.5, 0, 0]}>
+              <boxGeometry args={[mainWingLen, 0.13, wingDepth]} />
+              <meshBasicMaterial color={config.wingColor} fog={false} />
+            </mesh>
+            <mesh position={[mainWingLen * 0.5, 0, 0]}>
+              <boxGeometry
+                args={[mainWingLen + outlinePad, 0.13 + outlinePad * 0.9, wingDepth + outlinePad]}
+              />
+              <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+            </mesh>
+            <mesh position={[mainWingLen + tipLen * 0.5, 0, 0]}>
+              <boxGeometry args={[tipLen, 0.12, wingDepth * 0.86]} />
+              <meshBasicMaterial color={config.wingTipColor} fog={false} />
+            </mesh>
+            <mesh position={[mainWingLen + tipLen * 0.5, 0, 0]}>
+              <boxGeometry
+                args={[tipLen + outlinePad, 0.12 + outlinePad * 0.9, wingDepth * 0.86 + outlinePad]}
+              />
+              <meshBasicMaterial color={OUTLINE_COLOR} side={THREE.BackSide} fog={false} />
+            </mesh>
+          </group>
+        </group>
       </group>
+
+      {/* Dev-only bird hit-radius sphere matching wingspan */}
+      {showDebug && (
+        <mesh>
+          <sphereGeometry args={[config.hitRadius, 12, 10]} />
+          <meshBasicMaterial color="#ff7366" wireframe transparent opacity={0.65} fog={false} />
+        </mesh>
+      )}
     </group>
   );
 }
@@ -484,54 +548,67 @@ export function BirdsHazard() {
         birdGroup.position.set(bird.x, bird.y, bird.z);
         birdGroup.rotation.set(0.08, Math.atan2(-bird.side, 0.45), bird.side * 0.15);
 
+        // World-space hit check using the bird's shrunk hitRadius matched to its wingspan
+        const birdHitDist = bird.config.hitRadius + 1.85;
+        const dxHit = bird.x - sleighX;
+        const dyHit = bird.y - (sleighY + 0.4);
+        const dzHit = bird.z - (sleighZ - 1.5);
+        const isWithinHitArea =
+          dxHit * dxHit + dyHit * dyHit + dzHit * dzHit <= birdHitDist * birdHitDist;
+
         if (bird.timeRemaining <= 0) {
-          playHitThud();
-          flightRef.shakeTimer = HAZARDS_CONFIG.shakeDurationSeconds;
-          store.setBirdWarning(null);
-          savedActiveBird = null;
-          birdGroup.visible = false;
+          if (isWithinHitArea) {
+            playHitThud();
+            flightRef.shakeTimer = HAZARDS_CONFIG.shakeDurationSeconds;
+            store.setBirdWarning(null);
+            savedActiveBird = null;
+            birdGroup.visible = false;
 
-          // Remove up to maxDroppedGifts undelivered gifts from inventory and launch them ahead
-          const candidates = store.gifts.slice(0, HAZARDS_CONFIG.maxDroppedGifts);
-          if (candidates.length > 0) {
-            const dropIds = candidates.map((g) => g.id);
-            store.removeGiftsOnDrop(dropIds);
+            // Remove up to maxDroppedGifts undelivered gifts from inventory and launch them ahead
+            const candidates = store.gifts.slice(0, HAZARDS_CONFIG.maxDroppedGifts);
+            if (candidates.length > 0) {
+              const dropIds = candidates.map((g) => g.id);
+              store.removeGiftsOnDrop(dropIds);
 
-            const minReachableY = bounds.minY + 0.4;
-            const newDrops: DroppedGift[] = candidates.map((gift, i) => {
-              const lateral =
-                candidates.length === 1
-                  ? (Math.random() < 0.5 ? -1 : 1) * HAZARDS_CONFIG.droppedGiftSpreadX
-                  : (i === 0 ? -1 : 1) * HAZARDS_CONFIG.droppedGiftSpreadX;
+              const minReachableY = bounds.minY + 0.4;
+              const newDrops: DroppedGift[] = candidates.map((gift, i) => {
+                const lateral =
+                  candidates.length === 1
+                    ? (Math.random() < 0.5 ? -1 : 1) * HAZARDS_CONFIG.droppedGiftSpreadX
+                    : (i === 0 ? -1 : 1) * HAZARDS_CONFIG.droppedGiftSpreadX;
 
-              const dropX = THREE.MathUtils.clamp(
-                sleighX + lateral,
-                bounds.minX + 1.8,
-                bounds.maxX - 1.8
-              );
-              const dropY = THREE.MathUtils.clamp(
-                sleighY + 2.5 + i * 0.45,
-                bounds.minY + 2.6,
-                bounds.maxY - 0.6
-              );
-              const dropZ = sleighZ - HAZARDS_CONFIG.droppedGiftLaunchAheadZ - i * 2.2;
-              const desiredFallSpeed =
-                (dropY - (minReachableY - 0.2)) / HAZARDS_CONFIG.droppedGiftCatchSeconds;
+                const dropX = THREE.MathUtils.clamp(
+                  sleighX + lateral,
+                  bounds.minX + 1.8,
+                  bounds.maxX - 1.8
+                );
+                const dropY = THREE.MathUtils.clamp(
+                  sleighY + 2.5 + i * 0.45,
+                  bounds.minY + 2.6,
+                  bounds.maxY - 0.6
+                );
+                const dropZ = sleighZ - HAZARDS_CONFIG.droppedGiftLaunchAheadZ - i * 2.2;
+                const desiredFallSpeed =
+                  (dropY - (minReachableY - 0.2)) / HAZARDS_CONFIG.droppedGiftCatchSeconds;
 
-              return {
-                item: { ...gift },
-                x: dropX,
-                y: dropY,
-                z: dropZ,
-                fallSpeed: THREE.MathUtils.clamp(desiredFallSpeed, 0.9, HAZARDS_CONFIG.droppedGiftFallSpeed + 0.35),
-                timeLeft: HAZARDS_CONFIG.droppedGiftCatchSeconds,
-                swayPhase: i * 1.9,
-                resolved: false,
-              };
-            });
+                return {
+                  item: { ...gift },
+                  x: dropX,
+                  y: dropY,
+                  z: dropZ,
+                  fallSpeed: THREE.MathUtils.clamp(desiredFallSpeed, 0.9, HAZARDS_CONFIG.droppedGiftFallSpeed + 0.35),
+                  timeLeft: HAZARDS_CONFIG.droppedGiftCatchSeconds,
+                  swayPhase: i * 1.9,
+                  resolved: false,
+                };
+              });
 
-            savedDroppedGifts = [...savedDroppedGifts, ...newDrops];
-            setRenderedDrops([...savedDroppedGifts]);
+              savedDroppedGifts = [...savedDroppedGifts, ...newDrops];
+              setRenderedDrops([...savedDroppedGifts]);
+            }
+          } else {
+            bird.status = 'fleeing';
+            store.setBirdWarning(null);
           }
         }
       } else {
@@ -549,7 +626,8 @@ export function BirdsHazard() {
         }
       }
 
-      const flap = Math.sin(bird.wingPhase) * 0.72;
+      // Larger, eye-catching wing flap arc (±67.6°)
+      const flap = Math.sin(bird.wingPhase) * 1.18;
       if (leftWingRef.current) leftWingRef.current.rotation.z = flap;
       if (rightWingRef.current) rightWingRef.current.rotation.z = -flap;
     } else if (birdGroup) {
@@ -653,6 +731,7 @@ export function BirdsHazard() {
         birdRef={birdGroupRef}
         leftWingRef={leftWingRef}
         rightWingRef={rightWingRef}
+        showDebug={Boolean(import.meta.env.DEV && showCatchDebug)}
       />
 
       {renderedDrops.map((gift) => (

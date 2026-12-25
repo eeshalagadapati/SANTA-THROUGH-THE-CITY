@@ -20,9 +20,20 @@ const SOUND_VOLUMES: Record<SoundKey, number> = {
   music: 0.34,
 };
 
+const MUSIC_BASE_VOLUME = SOUND_VOLUMES.music;
+const MUSIC_MUFFLED_VOLUME = MUSIC_BASE_VOLUME * 0.6;
+const MUSIC_CLEAR_FREQ = 20000;
+const MUSIC_MUFFLED_FREQ = 600;
+const MUSIC_RAMP_SECONDS = 0.5;
+
 let isMutedState = false;
 let musicAudio: HTMLAudioElement | null = null;
 let musicShouldPlay = false;
+let isMusicMuffled = false;
+let musicCtx: AudioContext | null = null;
+let musicSource: MediaElementAudioSourceNode | null = null;
+let musicFilter: BiquadFilterNode | null = null;
+let musicGain: GainNode | null = null;
 let scoreFollowupTimer: number | null = null;
 const preloaded: Partial<Record<SoundKey, HTMLAudioElement>> = {};
 
@@ -32,13 +43,86 @@ function ensurePreloaded(): void {
     if (preloaded[key]) return;
     const audio = new Audio(SOUND_PATHS[key]);
     audio.preload = 'auto';
-    audio.volume = SOUND_VOLUMES[key];
+    audio.volume = key === 'music' ? 1.0 : SOUND_VOLUMES[key];
     if (key === 'music') {
       audio.loop = true;
       musicAudio = audio;
     }
     preloaded[key] = audio;
   });
+}
+
+function ensureMusicGraph(): void {
+  if (typeof window === 'undefined' || !musicAudio || musicSource) return;
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) {
+    // Fallback if Web Audio API is unavailable
+    musicAudio.volume = isMusicMuffled ? MUSIC_MUFFLED_VOLUME : MUSIC_BASE_VOLUME;
+    return;
+  }
+
+  try {
+    const ctx = new AudioCtx();
+    const source = ctx.createMediaElementSource(musicAudio);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = isMusicMuffled ? MUSIC_MUFFLED_FREQ : MUSIC_CLEAR_FREQ;
+    filter.Q.value = 0.7;
+
+    const gain = ctx.createGain();
+    gain.gain.value = isMusicMuffled ? MUSIC_MUFFLED_VOLUME : MUSIC_BASE_VOLUME;
+
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    musicCtx = ctx;
+    musicSource = source;
+    musicFilter = filter;
+    musicGain = gain;
+    musicAudio.volume = 1.0;
+  } catch {
+    // Keep playback working even if graph creation fails
+    musicAudio.volume = isMusicMuffled ? MUSIC_MUFFLED_VOLUME : MUSIC_BASE_VOLUME;
+  }
+}
+
+function applyMusicFilter(muffled: boolean, immediate = false): void {
+  isMusicMuffled = muffled;
+  const targetFreq = muffled ? MUSIC_MUFFLED_FREQ : MUSIC_CLEAR_FREQ;
+  const targetGain = muffled ? MUSIC_MUFFLED_VOLUME : MUSIC_BASE_VOLUME;
+
+  if (musicCtx && musicFilter && musicGain) {
+    const now = musicCtx.currentTime;
+    const freqParam = musicFilter.frequency;
+    const gainParam = musicGain.gain;
+
+    freqParam.cancelScheduledValues(now);
+    gainParam.cancelScheduledValues(now);
+
+    if (immediate || musicCtx.state !== 'running') {
+      freqParam.setValueAtTime(targetFreq, now);
+      gainParam.setValueAtTime(targetGain, now);
+    } else {
+      const safeCurrentFreq = Math.max(20, freqParam.value || MUSIC_CLEAR_FREQ);
+      freqParam.setValueAtTime(safeCurrentFreq, now);
+      freqParam.exponentialRampToValueAtTime(targetFreq, now + MUSIC_RAMP_SECONDS);
+
+      gainParam.setValueAtTime(gainParam.value, now);
+      gainParam.linearRampToValueAtTime(targetGain, now + MUSIC_RAMP_SECONDS);
+    }
+  } else if (musicAudio) {
+    musicAudio.volume = targetGain;
+  }
+}
+
+/**
+ * Smoothly muffles or unmuffles the background music (without restarting it).
+ * Indoor SFX (gift, score) play on separate audio elements and stay crystal clear.
+ */
+export function setMusicMuffled(muffled: boolean, immediate = false): void {
+  applyMusicFilter(muffled, immediate);
 }
 
 // Preload all 7 audio assets immediately in the browser
@@ -73,6 +157,11 @@ export function setAudioMuted(muted: boolean): void {
     if (muted) {
       musicAudio.pause();
     } else if (musicShouldPlay) {
+      ensureMusicGraph();
+      if (musicCtx && musicCtx.state === 'suspended') {
+        musicCtx.resume().catch(() => {});
+      }
+      applyMusicFilter(isMusicMuffled, true);
       const p = musicAudio.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {});
@@ -85,6 +174,10 @@ export function startJingleBells(): void {
   ensurePreloaded();
   musicShouldPlay = true;
   if (isMutedState || !musicAudio) return;
+  ensureMusicGraph();
+  if (musicCtx && musicCtx.state === 'suspended') {
+    musicCtx.resume().catch(() => {});
+  }
   musicAudio.muted = false;
   if (musicAudio.paused) {
     const p = musicAudio.play();

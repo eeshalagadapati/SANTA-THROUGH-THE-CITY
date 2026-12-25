@@ -7,31 +7,34 @@ export interface BirdTypeConfig {
   /** Warning / approach duration in seconds (always >= 1.5s). */
   warningSeconds: number;
   scale: number;
+  /** World-space collision radius matched to the bird's wingspan. */
+  hitRadius: number;
   wingFlapSpeed: number;
   bodyColor: string;
-  bodyEmissive: string;
   bellyColor: string;
   wingColor: string;
-  wingEmissive: string;
+  wingTipColor: string;
   beakColor: string;
   /** Spawn probability weights per level (L1, L2, L3). Fast birds stay rarer. */
   weightByLevel: Record<1 | 2 | 3, number>;
 }
 
+// Combined sleigh + reindeer length ≈ 8.28 units (runner tip +1.94 to Rudolph nose -6.34).
+// Target wingspan: ~35% of 8.28 ≈ 2.90 units (with slight variation by bird type).
 export const BIRD_TYPES: BirdTypeConfig[] = [
   {
     kind: 'owl',
     label: 'Slow Owl',
     speedTier: 'slow',
     warningSeconds: 3.2,
-    scale: 1.9,
+    scale: 0.70, // wingspan ≈ 3.05u (~36.8% of sleigh+reindeer)
+    hitRadius: 1.53,
     wingFlapSpeed: 10,
-    bodyColor: '#eee8dc',
-    bodyEmissive: '#544a3b',
-    bellyColor: '#ffffff',
-    wingColor: '#c9ab85',
-    wingEmissive: '#52402b',
-    beakColor: '#f5a623',
+    bodyColor: '#fff6e5', // warm cream
+    bellyColor: '#ffffff', // crisp white
+    wingColor: '#f0e2c6', // light cream
+    wingTipColor: '#4a3728', // dark brown wing tips
+    beakColor: '#ff7b1c', // vivid orange
     weightByLevel: { 1: 0.52, 2: 0.42, 3: 0.32 },
   },
   {
@@ -39,14 +42,14 @@ export const BIRD_TYPES: BirdTypeConfig[] = [
     label: 'Blue Jay',
     speedTier: 'medium',
     warningSeconds: 2.3,
-    scale: 1.55,
+    scale: 0.69, // wingspan ≈ 2.90u (~35.0% of sleigh+reindeer)
+    hitRadius: 1.45,
     wingFlapSpeed: 15,
-    bodyColor: '#5f86d6',
-    bodyEmissive: '#25427a',
-    bellyColor: '#fff1cc',
-    wingColor: '#7fb2ff',
-    wingEmissive: '#3362b8',
-    beakColor: '#ffbb33',
+    bodyColor: '#3fd8ce', // bright teal
+    bellyColor: '#f4fbff', // white
+    wingColor: '#66e6dd', // light teal
+    wingTipColor: '#1a384a', // dark slate wing tips
+    beakColor: '#ff7b1c', // vivid orange
     weightByLevel: { 1: 0.38, 2: 0.4, 3: 0.4 },
   },
   {
@@ -54,14 +57,14 @@ export const BIRD_TYPES: BirdTypeConfig[] = [
     label: 'Fast Falcon',
     speedTier: 'fast',
     warningSeconds: 1.6, // Strictly >= 1.5s warning guaranteed
-    scale: 1.25,
+    scale: 0.69, // wingspan ≈ 2.73u (~33.0% of sleigh+reindeer)
+    hitRadius: 1.37,
     wingFlapSpeed: 23,
-    bodyColor: '#d9483b',
-    bodyEmissive: '#7a1f16',
-    bellyColor: '#ffe1b5',
-    wingColor: '#ffb84d',
-    wingEmissive: '#995214',
-    beakColor: '#ffe066',
+    bodyColor: '#ff7c6e', // coral
+    bellyColor: '#fff3e6', // warm cream
+    wingColor: '#ffa296', // light coral
+    wingTipColor: '#471e24', // dark maroon wing tips
+    beakColor: '#ff7b1c', // vivid orange
     weightByLevel: { 1: 0.1, 2: 0.18, 3: 0.28 },
   },
 ];
