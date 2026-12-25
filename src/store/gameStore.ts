@@ -15,6 +15,7 @@ import {
   playLandSfx,
   setAudioMuted,
   startJingleBells,
+  unlockAudioOnGesture,
 } from '../audio/soundEffects';
 import { flightRef, resetFlightState } from '../state/flightRef';
 
@@ -302,6 +303,7 @@ export const useGameStore = create<GameStore>()((set, get) => ({
         setActiveLevelId(safeId);
         applyRandomHouseNumberSet(safeId);
         resetFlightState();
+        unlockAudioOnGesture();
         startJingleBells();
         set((state) => ({
           phase: 'playing',

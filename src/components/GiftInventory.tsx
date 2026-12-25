@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
+import type { InputMode } from '../state/inputState';
 import { useGameStore } from '../store/gameStore';
 
-export function GiftInventory() {
+export function GiftInventory({ inputMode = 'keyboard' }: { inputMode?: InputMode }) {
+  const isTouch = inputMode === 'touch';
   const landedHouseNumber = useGameStore((s) => s.landedHouseNumber);
   const gifts = useGameStore((s) => s.gifts);
   const correctGiftId = useGameStore((s) => s.correctGiftId);
@@ -60,7 +62,9 @@ export function GiftInventory() {
             <span className="inventory-wrong">Check the house number!</span>
           ) : (
             <span>
-              Pick the gift for House #{landedHouseNumber} (click or press 1–{gifts.length})
+              {isTouch
+                ? `Tap the gift for House #${landedHouseNumber}`
+                : `Pick the gift for House #${landedHouseNumber} (click or press 1–${gifts.length})`}
             </span>
           )}
         </div>
@@ -87,7 +91,7 @@ export function GiftInventory() {
                 disabled={isLocked && !isCorrect}
                 onClick={() => selectGift(gift.id)}
               >
-                <span className="gift-key-badge">{index + 1}</span>
+                {!isTouch && <span className="gift-key-badge">{index + 1}</span>}
 
                 <span
                   className={`gift-wrap-swatch gift-swatch-${gift.shape}`}

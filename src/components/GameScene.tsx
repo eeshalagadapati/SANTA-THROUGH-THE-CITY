@@ -23,6 +23,20 @@ export function GameScene() {
   const showChimneySanta =
     deliveryState === 'enteringChimney' || deliveryState === 'exitingChimney';
 
+  // Pause automatically whenever the browser tab is hidden (especially on mobile app switching)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        const store = useGameStore.getState();
+        if (store.phase === 'playing' && !store.isPaused) {
+          store.setPaused(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
   // Soft looping Jingle Bells during active play (stops cleanly on pause / mute / menu)
   useEffect(() => {
     if (phase === 'playing' && !isPaused && !isMuted) {

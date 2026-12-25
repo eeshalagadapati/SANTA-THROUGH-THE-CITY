@@ -8,6 +8,7 @@ import {
   type WallDecorItem,
 } from '../config/roomConfig';
 import { generateRoomLayout } from '../config/roomGenerator';
+import { touchInputRef } from '../state/inputState';
 import { useGameStore, type RoomPrompt } from '../store/gameStore';
 import { GiftShapeMesh } from './GiftShapeMesh';
 import {
@@ -870,10 +871,13 @@ export function InteriorRoom() {
       flameRightRef.current.scale.set(0.15, 0.34 + Math.sin(t * 9.0 + 1.2) * 0.05, 0.15);
     }
 
-    const inputX =
+    const keyX =
       (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-    const inputZ =
+    const keyZ =
       (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    const inputX = Math.abs(touchInputRef.x) > 0.01 ? touchInputRef.x : keyX;
+    // Joystick up (+Y) walks toward the back wall (-Z)
+    const inputZ = Math.abs(touchInputRef.y) > 0.01 ? -touchInputRef.y : keyZ;
 
     const len = Math.hypot(inputX, inputZ);
     if (len > 0.01) {
